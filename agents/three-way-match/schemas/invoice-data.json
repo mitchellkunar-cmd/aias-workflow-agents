@@ -1,0 +1,103 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "type": "object",
+    "properties": {
+        "InvoiceNumber": {
+            "type": "string"
+        },
+        "InvoiceDate": {
+            "type": "string",
+            "description": "ISO 8601 date format YYYY-MM-DD"
+        },
+        "DueDate": {
+            "type": "string",
+            "description": "ISO 8601 date format YYYY-MM-DD"
+        },
+        "SupplierName": {
+            "type": "string"
+        },
+        "SupplierNumber": {
+            "type": "string"
+        },
+        "SupplierSite": {
+            "type": "string"
+        },
+        "PONumber": {
+            "type": "string",
+            "description": "Purchase Order number referenced on the invoice. Null if not found."
+        },
+        "Currency": {
+            "type": "string",
+            "description": "3-letter ISO currency code"
+        },
+        "TotalAmount": {
+            "type": "number"
+        },
+        "TaxAmount": {
+            "type": "number"
+        },
+        "SubtotalAmount": {
+            "type": "number"
+        },
+        "PaymentTerms": {
+            "type": "string"
+        },
+        "RemitToAddress": {
+            "type": "string"
+        },
+        "Lines": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "LineNumber": {
+                        "type": "number"
+                    },
+                    "ItemNumber": {
+                        "type": "string"
+                    },
+                    "Description": {
+                        "type": "string"
+                    },
+                    "Quantity": {
+                        "type": "number"
+                    },
+                    "UOM": {
+                        "type": "string"
+                    },
+                    "UnitPrice": {
+                        "type": "number"
+                    },
+                    "Amount": {
+                        "type": "number"
+                    },
+                    "TaxAmount": {
+                        "type": "number"
+                    },
+                    "POLineNumber": {
+                        "type": "number",
+                        "description": "PO line reference if specified on invoice"
+                    }
+                }
+            }
+        },
+        "ValidationErrors": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "Field": {
+                        "type": "string"
+                    },
+                    "Error": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "IsValid": {
+            "type": "boolean",
+            "description": "True if all required fields are present and no critical errors"
+        }
+    }
+}

@@ -1,0 +1,488 @@
+{
+  "Specification": {
+    "dataPipeline": {
+      "pipelineNodes": [
+        {
+          "metadata": {
+            "description": "Start of data pipeline",
+            "name": "Start"
+          },
+          "outcomes": {
+            "success": "1773900001000"
+          },
+          "code": "START",
+          "id": "start",
+          "inputs": [],
+          "type": "START"
+        },
+        {
+          "metadata": {
+            "description": "End of data pipeline",
+            "name": "End"
+          },
+          "outcomes": {},
+          "code": "END",
+          "id": "end",
+          "inputs": [],
+          "type": "END"
+        },
+        {
+          "metadata": {
+            "name": "Extract Organization and Category"
+          },
+          "outcomes": {
+            "success": "1773900002000"
+          },
+          "code": "EXTRACT_ORG_AND_CATEGORY",
+          "id": "1773900001000",
+          "inputs": [
+            {
+              "id": "1773900001000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Extract the organization code and optional item category from the user input.\n\nInput: {{$context.$system.$inputMessage}}\n\nReturn JSON matching the output specification. If no category is provided, return ItemCategory as null."
+            }
+          ],
+          "outputSpecification": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"OrganizationId\": {\n      \"type\": \"string\"\n    },\n    \"ItemCategory\": {\n      \"type\": \"string\"\n    }\n  }\n}",
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Build Replenish Query",
+            "returnType": "object",
+            "sourceCode": "let extracted = $context.$nodes.EXTRACT_ORG_AND_CATEGORY.$output; let orgId = extracted.OrganizationId; let category = extracted.ItemCategory; let q = \"OrganizationId='\" + orgId + \"'\"; if (category) { q = q + \";ItemCategory='\" + category + \"'\"; } let result = {}; result.queryString = q; result.organizationId = orgId; result.itemCategory = category; return result;"
+          },
+          "outcomes": {
+            "success": "1773900003000"
+          },
+          "code": "BUILD_REPLENISH_QUERY",
+          "id": "1773900002000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "businessObjectCode": "ORA_SCM_INV_REPLENISHPARAMETERS",
+            "functionName": "getall_inventoryReplenishParameters",
+            "name": "Lookup Replenish Parameters"
+          },
+          "outcomes": {
+            "success": "1773900004000"
+          },
+          "code": "LOOKUP_REPLENISH_PARAMETERS",
+          "id": "1773900003000",
+          "inputs": [
+            {
+              "id": "1773900003000_1",
+              "name": "q",
+              "type": "string",
+              "value": "{{$context.$nodes.BUILD_REPLENISH_QUERY.$output.result.queryString}}"
+            }
+          ],
+          "outputSpecification": "{}",
+          "type": "BO_FUNCTION"
+        },
+        {
+          "metadata": {
+            "name": "Analyze Planning Data",
+            "returnType": "object",
+            "sourceCode": "let output = $context.$nodes.LOOKUP_REPLENISH_PARAMETERS.$output; let items = output && output.items ? output.items : []; let analyzed = []; for (let i = 0; i < items.length; i++) { let item = items[i]; let avg = item.AverageDailyDemand ? item.AverageDailyDemand : 0; let safetyStock = item.SafetyStock ? item.SafetyStock : 0; let curMin = item.CurrentMinimumQuantity ? item.CurrentMinimumQuantity : 0; let curMax = item.CurrentMaximumQuantity ? item.CurrentMaximumQuantity : 0; let sugMin = item.SuggestedMinimumQuantity ? item.SuggestedMinimumQuantity : 0; let sugMax = item.SuggestedMaximumQuantity ? item.SuggestedMaximumQuantity : 0; let daysOfSupply = avg > 0 ? Math.round(curMax / avg) : 9999; let stockoutRisk = 0; if (avg > 0 && curMin > 0) { stockoutRisk = Math.round(Math.max(0, (1 - (curMin / (avg * 7))) * 100)); } let entry = {}; entry.InventoryItemId = item.InventoryItemId; entry.OrganizationId = item.OrganizationId; entry.SubinventoryCode = item.SubinventoryCode; entry.AverageDailyDemand = avg; entry.SafetyStock = safetyStock; entry.CurrentMin = curMin; entry.CurrentMax = curMax; entry.SuggestedMin = sugMin; entry.SuggestedMax = sugMax; entry.DaysOfSupply = daysOfSupply; entry.StockoutRiskPercent = stockoutRisk; analyzed.push(entry); } let result = {}; result.items = analyzed; result.totalItems = analyzed.length; return result;"
+          },
+          "outcomes": {
+            "success": "1773900005000"
+          },
+          "code": "ANALYZE_PLANNING_DATA",
+          "id": "1773900004000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "name": "Classify Planning Status"
+          },
+          "outcomes": {
+            "success": "1773900006000"
+          },
+          "code": "CLASSIFY_PLANNING_STATUS",
+          "id": "1773900005000",
+          "inputs": [
+            {
+              "id": "1773900005000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Analyze the min/max planning data and classify the overall planning health.\n\nPlanning Data: {{$context.$nodes.ANALYZE_PLANNING_DATA.$output.result}}\n\nClassification Rules:\n- OPTIMAL: All items have stockout risk < 20% and days of supply > 14\n- NEEDS_ADJUSTMENT: Any item has stockout risk 20-50% or days of supply 7-14\n- CRITICAL: Any item has stockout risk > 50% or days of supply < 7\n\nReturn JSON with PlanningStatus set to OPTIMAL, NEEDS_ADJUSTMENT, or CRITICAL."
+            }
+          ],
+          "outputSpecification": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"PlanningStatus\": {\n      \"type\": \"string\"\n    }\n  }\n}",
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Route by Planning Status"
+          },
+          "outcomes": {
+            "OPTIMAL": "1773900007000",
+            "NEEDS_ADJUSTMENT": "1773900008000",
+            "CRITICAL": "1773900010000"
+          },
+          "code": "ROUTE_BY_PLANNING_STATUS",
+          "convergenceTargetId": "end",
+          "id": "1773900006000",
+          "inputs": [
+            {
+              "id": "1773900006000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "{{$context.$nodes.CLASSIFY_PLANNING_STATUS.$output.PlanningStatus}}"
+            }
+          ],
+          "type": "SWITCH"
+        },
+        {
+          "metadata": {
+            "name": "Summarize Planning Health"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "SUMMARIZE_PLANNING_HEALTH",
+          "id": "1773900007000",
+          "inputs": [
+            {
+              "id": "1773900007000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a concise summary of the min/max planning health for the organization.\n\nPlanning Data: {{$context.$nodes.ANALYZE_PLANNING_DATA.$output.result}}\nStatus: OPTIMAL\n\nSummarize key metrics: total items reviewed, average days of supply, average stockout risk. Confirm all items are within healthy parameters."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Generate Adjustment Report"
+          },
+          "outcomes": {
+            "success": "1773900009000"
+          },
+          "code": "GENERATE_ADJUSTMENT_REPORT",
+          "id": "1773900008000",
+          "inputs": [
+            {
+              "id": "1773900008000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a detailed min/max adjustment report for the inventory planner.\n\nPlanning Data: {{$context.$nodes.ANALYZE_PLANNING_DATA.$output.result}}\nStatus: NEEDS_ADJUSTMENT\n\nFor each item needing adjustment, provide:\n- Current min/max values\n- Suggested new min/max values\n- Stockout risk percentage\n- Days of supply\n- Recommended action\n\nFormat as a clear report suitable for email."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Email Planner",
+            "type": "GENERIC"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "EMAIL_PLANNER",
+          "id": "1773900009000",
+          "inputs": [
+            {
+              "id": "1773900009000_1",
+              "name": "toList",
+              "type": "string"
+            },
+            {
+              "id": "1773900009000_2",
+              "name": "ccList",
+              "type": "string"
+            },
+            {
+              "id": "1773900009000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "Min/Max Planning Adjustment Required"
+            },
+            {
+              "id": "1773900009000_4",
+              "name": "body",
+              "type": "string",
+              "value": "{{$context.$nodes.GENERATE_ADJUSTMENT_REPORT.$output}}"
+            },
+            {
+              "id": "1773900009000_5",
+              "name": "attachments",
+              "type": "object"
+            }
+          ],
+          "type": "EMAIL"
+        },
+        {
+          "metadata": {
+            "name": "Generate Urgent Report"
+          },
+          "outcomes": {
+            "success": "1773900011000"
+          },
+          "code": "GENERATE_URGENT_REPORT",
+          "id": "1773900010000",
+          "inputs": [
+            {
+              "id": "1773900010000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate an URGENT min/max planning report for supply chain management.\n\nPlanning Data: {{$context.$nodes.ANALYZE_PLANNING_DATA.$output.result}}\nStatus: CRITICAL\n\nHighlight:\n- Items with stockout risk > 50%\n- Items with days of supply < 7\n- Immediate recommended actions\n- Potential business impact if not addressed\n\nThis report requires management approval before action."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Manager Approval"
+          },
+          "outcomes": {
+            "success": "1773900012000"
+          },
+          "code": "MANAGER_APPROVAL",
+          "id": "1773900011000",
+          "inputs": [
+            {
+              "value": {
+                "messageTemplate": {
+                  "message": "CRITICAL: Min/Max planning parameters require urgent adjustment. Review the report and approve or reject the recommended changes."
+                },
+                "maxIterationsExceededTemplate": {
+                  "message": "Maximum review iterations reached. Escalating to VP Supply Chain."
+                },
+                "requestChangeMessage": "Please review the critical min/max planning report and approve or reject."
+              },
+              "name": "chatChannelInput",
+              "type": "object"
+            }
+          ],
+          "type": "HUMAN"
+        },
+        {
+          "metadata": {
+            "name": "Check Approval",
+            "returnType": "string",
+            "sourceCode": "let action = $context.$nodes.MANAGER_APPROVAL.$actionPerformed; return action ? action : \"REJECT\";"
+          },
+          "outcomes": {
+            "success": "1773900013000"
+          },
+          "code": "CHECK_APPROVAL",
+          "id": "1773900012000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "name": "Approval Decision"
+          },
+          "outcomes": {
+            "APPROVE": "1773900014000",
+            "REJECT": "1773900015000"
+          },
+          "code": "APPROVAL_DECISION",
+          "convergenceTargetId": "end",
+          "id": "1773900013000",
+          "inputs": [
+            {
+              "id": "1773900013000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "{{$context.$nodes.CHECK_APPROVAL.$output.result}}"
+            }
+          ],
+          "type": "SWITCH"
+        },
+        {
+          "metadata": {
+            "name": "Email Supply Chain Manager",
+            "type": "GENERIC"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "EMAIL_SUPPLY_CHAIN_MANAGER",
+          "id": "1773900014000",
+          "inputs": [
+            {
+              "id": "1773900014000_1",
+              "name": "toList",
+              "type": "string"
+            },
+            {
+              "id": "1773900014000_2",
+              "name": "ccList",
+              "type": "string"
+            },
+            {
+              "id": "1773900014000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "APPROVED: Critical Min/Max Planning Adjustment"
+            },
+            {
+              "id": "1773900014000_4",
+              "name": "body",
+              "type": "string",
+              "value": "The critical min/max planning adjustment has been approved. Please proceed with updating the parameters.\n\nReport: {{$context.$nodes.GENERATE_URGENT_REPORT.$output}}"
+            },
+            {
+              "id": "1773900014000_5",
+              "name": "attachments",
+              "type": "object"
+            }
+          ],
+          "type": "EMAIL"
+        },
+        {
+          "metadata": {
+            "name": "Return Rejected"
+          },
+          "outcomes": {},
+          "code": "RETURN_REJECTED",
+          "convergenceTargetId": "end",
+          "id": "1773900015000",
+          "inputs": [
+            {
+              "id": "1773900015000_1",
+              "name": "returnValue",
+              "type": "string",
+              "value": "REJECTED"
+            }
+          ],
+          "type": "RETURN"
+        }
+      ],
+      "rootNode": "start",
+      "variables": [],
+      "errorHandlers": [
+        {
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "name": "toList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        }
+      ]
+    },
+    "jsonSchemaName": "Workflow.spec",
+    "jsonSchemaVersion": "1",
+    "inputs": [],
+    "outputSpecification": " ",
+    "agentsValueMappings": [],
+    "humanApprovalFlag": true,
+    "triggers": [
+      {
+        "type": "REST",
+        "inputs": []
+      }
+    ],
+    "chatExpTPFileUploadEnabledFlag": false,
+    "chatExpThirdPartyDetails": [],
+    "policyIds": []
+  },
+  "dependencies": {
+    "boFunctionNodes": [
+      {
+        "ObjectProperties": {
+          "jsonSchemaName": "SupportedBusinessObject.objectProperties",
+          "jsonSchemaVersion": 1,
+          "tools": [
+            {
+              "bodyTemplate": "",
+              "description": "Get inventory replenish parameters for min/max planning analysis",
+              "id": 0,
+              "isNew": true,
+              "name": "getall_inventoryReplenishParameters",
+              "operationType": "GET",
+              "parameterDefinitions": [
+                {
+                  "dataType": "string",
+                  "description": "Query filter",
+                  "id": 1,
+                  "isToken": true,
+                  "name": "q"
+                }
+              ],
+              "resourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryReplenishParameters?q={q}",
+              "resourceType": "ADF_BC_FIXED_QUERY",
+              "sampleQueries": [],
+              "type": "BUS_OBJECT",
+              "useNativeAuthentication": true
+            }
+          ]
+        },
+        "ObjectCode": "ORA_SCM_INV_REPLENISHPARAMETERS",
+        "Family": "SCM",
+        "Product": "INVENTORY_MANAGEMENT",
+        "ObjectSource": "ADF_BC",
+        "Category": null,
+        "RestResourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryReplenishParameters",
+        "RestResourceIdentifier": "identifier_not_known",
+        "RestSupportedOperations": "{\"allowedOperations\":{\"GET\":true,\"POST\":true,\"PATCH\":true,\"DELETE\":true}}",
+        "ParentSupptObjectId": null,
+        "MandatoryFlag": false,
+        "SeededFlag": false,
+        "ObjectDisplayName": "Inventory Replenish Parameters",
+        "Name": "Inventory Replenish Parameters",
+        "Description": "Inventory replenishment min/max planning parameters including safety stock, average daily demand, and suggested quantities.",
+        "CreatedBy": "SCM_IMPL",
+        "CreationDate": "2026-03-28T00:00:00.000+00:00"
+      }
+    ],
+    "agentNodes": [],
+    "workflowNodes": [],
+    "documentProcessorNodes": [],
+    "ragDocumentToolNodes": [],
+    "toolNodes": [],
+    "externalRestNodes": []
+  },
+  "WorkflowCode": "MIN_MAX_PLANNING_ASSISTANT",
+  "Name": "Example Min Max Planning Assistant",
+  "Description": "Workflow agent that analyzes inventory min/max replenishment parameters, classifies planning health as OPTIMAL/NEEDS_ADJUSTMENT/CRITICAL, and routes to appropriate actions including email notifications and human approval for critical items.",
+  "Family": "SCM",
+  "Product": "INVENTORY_MANAGEMENT",
+  "HiddenFlag": false,
+  "UseCaseId": "NA",
+  "SourceWorkflowId": null,
+  "AccessModifier": "public",
+  "StartQuestionOne": null,
+  "StartQuestionTwo": null,
+  "StartQuestionThree": null,
+  "FollowUpPromptEnabledFlag": false,
+  "FollowUpPrompt": "Based on the following conversion: $param.system_context.chat_history generate $param.system_context.number_of_follow_up_questions\nfollow up questions only while strictly adhering to the JSON Schema format mentioned below. Remove the ```json markdown from the output.\nHere is the JSON Schema format the output should adhere to:\n[{\"question\": \"\"}, {\"question\": \"\"}, {\"question\": \"\"}",
+  "Architecture": "data_pipeline",
+  "MaximumInteractions": null,
+  "StartAgentId": null,
+  "agents": [],
+  "agentMappings": [],
+  "partnerMetadata": {
+    "Description": "Example Min Max Planning Assistant",
+    "Name": "Mitch Kunar"
+  }
+}

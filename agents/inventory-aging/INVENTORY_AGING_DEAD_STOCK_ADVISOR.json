@@ -1,0 +1,501 @@
+{
+  "Specification": {
+    "dataPipeline": {
+      "pipelineNodes": [
+        {
+          "id": "start",
+          "type": "START",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900001000"
+          },
+          "metadata": {
+            "name": "Start",
+            "description": "Start of data pipeline"
+          },
+          "outputSpecification": " ",
+          "code": "START"
+        },
+        {
+          "id": "1773900001000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900001000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "You are an inventory analyst. Extract the organization code and optional item filter from the user request.\n\nUser request: $input.text\n\nReturn a JSON object with:\n- organizationCode: the organization code\n- itemFilter: optional item number or description filter, null if not specified"
+            },
+            {
+              "id": "1773900001000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900001000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900002000"
+          },
+          "metadata": {
+            "name": "Extract Org and Item Filter"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"organizationCode\":{\"type\":\"string\"},\"itemFilter\":{\"type\":\"string\"}},\"required\":[\"organizationCode\"]}",
+          "code": "EXTRACT_ORG_AND_ITEM_FILTER"
+        },
+        {
+          "id": "1773900002000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900003000"
+          },
+          "metadata": {
+            "sourceCode": "var extracted = $context.$nodes.EXTRACT_ORG_AND_ITEM_FILTER.$output; var query = \"OrganizationCode='\" + extracted.organizationCode + \"'\"; if (extracted.itemFilter) { query += \" AND ItemNumber LIKE '\" + extracted.itemFilter + \"%'\"; } return { query: query };",
+            "name": "Build Query",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "BUILD_QUERY"
+        },
+        {
+          "id": "1773900003000",
+          "type": "BO_FUNCTION",
+          "inputs": [
+            {
+              "id": "1773900003000_1",
+              "name": "q",
+              "type": "string",
+              "value": "$output['1773900002000'].result.query"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900004000"
+          },
+          "metadata": {
+            "businessObjectCode": "INVENTORY_ONHAND_BALANCES",
+            "toolName": "getInventoryOnhandBalances",
+            "operationType": "GET",
+            "name": "Lookup Inventory Onhand Balances"
+          },
+          "outputSpecification": "{}",
+          "code": "LOOKUP_INVENTORY_ONHAND_BALANCES"
+        },
+        {
+          "id": "1773900004000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900005000"
+          },
+          "metadata": {
+            "sourceCode": "var items = ($context.$nodes.LOOKUP_INVENTORY_ONHAND_BALANCES.$output && $context.$nodes.LOOKUP_INVENTORY_ONHAND_BALANCES.$output.items) || []; var thresholdDays = input.variables.AgingThresholdDays || 365; var now = new Date(); var categories = { CURRENT: [], AGING: [], SLOW_MOVING: [], DEAD_STOCK: [] }; var summary = { totalItems: items.length, currentCount: 0, agingCount: 0, slowMovingCount: 0, deadStockCount: 0, totalDeadStockQty: 0 }; for (var i = 0; i < items.length; i++) { var item = items[i]; var lastActivity = item.LastActivityDate ? new Date(item.LastActivityDate) : new Date(now.getTime() - 400 * 86400000); var ageDays = Math.floor((now - lastActivity) / 86400000); var record = { itemNumber: item.ItemNumber, itemDescription: item.ItemDescription, subinventory: item.SubinventoryCode, quantity: item.PrimaryQuantity, uom: item.PrimaryUOMCode, ageDays: ageDays }; if (ageDays < 90) { categories.CURRENT.push(record); summary.currentCount++; } else if (ageDays < 180) { categories.AGING.push(record); summary.agingCount++; } else if (ageDays < 365) { categories.SLOW_MOVING.push(record); summary.slowMovingCount++; } else { categories.DEAD_STOCK.push(record); summary.deadStockCount++; summary.totalDeadStockQty += (item.PrimaryQuantity || 0); } } return { categories: categories, summary: summary, hasDeadStock: categories.DEAD_STOCK.length > 0 };",
+            "name": "Categorize by Age",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "CATEGORIZE_BY_AGE"
+        },
+        {
+          "id": "1773900005000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900005000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "You are an inventory aging analyst. Analyze the categorized inventory and provide disposition recommendations.\n\nAging categories: $output['1773900004000'].result.categories\nSummary: $output['1773900004000'].result.summary\n\nFor each category provide:\n- Count and total quantity\n- Risk assessment\n- Recommended actions (e.g., mark down, return to vendor, scrap, donate)\n\nProvide a concise analysis."
+            },
+            {
+              "id": "1773900005000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900005000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900006000"
+          },
+          "metadata": {
+            "name": "Analyze and Recommend Disposition"
+          },
+          "outputSpecification": " ",
+          "code": "ANALYZE_AND_RECOMMEND_DISPOSITION"
+        },
+        {
+          "id": "1773900006000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900007000"
+          },
+          "metadata": {
+            "sourceCode": "var hasDeadStock = $context.$nodes.CATEGORIZE_BY_AGE.$output && $context.$nodes.CATEGORIZE_BY_AGE.$output.result && $context.$nodes.CATEGORIZE_BY_AGE.$output.result.hasDeadStock; return { route: hasDeadStock ? 'HAS_DEAD_STOCK' : 'NO_DEAD_STOCK' };",
+            "name": "Check Dead Stock Exists",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "CHECK_DEAD_STOCK_EXISTS"
+        },
+        {
+          "id": "1773900007000",
+          "type": "SWITCH",
+          "inputs": [
+            {
+              "id": "1773900007000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "$output['1773900006000'].result.route"
+            }
+          ],
+          "outcomes": {
+            "HAS_DEAD_STOCK": "1773900008000",
+            "NO_DEAD_STOCK": "1773900014000"
+          },
+          "metadata": {
+            "name": "Dead Stock Check"
+          },
+          "outputSpecification": " ",
+          "convergenceTargetId": "end",
+          "code": "DEAD_STOCK_CHECK"
+        },
+        {
+          "id": "1773900008000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900008000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a detailed dead stock disposition report for management approval.\n\nDead stock items: $output['1773900004000'].result.categories.DEAD_STOCK\nTotal dead stock quantity: $output['1773900004000'].result.summary.totalDeadStockQty\n\nFor each item include:\n- Item number and description\n- Subinventory location\n- Quantity on hand\n- Days since last activity\n- Recommended disposition (scrap, donate, liquidate, return to vendor)\n- Estimated write-off value impact\n\nFormat as a professional report suitable for management review."
+            },
+            {
+              "id": "1773900008000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900008000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900009000"
+          },
+          "metadata": {
+            "name": "Detailed Dead Stock Report"
+          },
+          "outputSpecification": " ",
+          "code": "DETAILED_DEAD_STOCK_REPORT"
+        },
+        {
+          "id": "1773900009000",
+          "type": "HUMAN",
+          "inputs": [
+            {
+              "name": "prompt",
+              "type": "string",
+              "value": "Dead stock has been identified in the inventory. Please review the disposition report below and approve or reject the recommended actions.\n\n$output['1773900008000']\n\nDo you approve the dead stock disposition plan?"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900010000"
+          },
+          "metadata": {
+            "name": "Approve Dead Stock Disposition"
+          },
+          "outputSpecification": " ",
+          "code": "APPROVE_DEAD_STOCK_DISPOSITION"
+        },
+        {
+          "id": "1773900010000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900011000"
+          },
+          "metadata": {
+            "sourceCode": "var humanResponse = $context.$nodes.APPROVE_DEAD_STOCK_DISPOSITION.$output; var responseText = (humanResponse && humanResponse.text) ? humanResponse.text.toLowerCase() : ''; var approved = responseText.indexOf('approve') >= 0 || responseText.indexOf('yes') >= 0; return { decision: approved ? 'APPROVED' : 'REJECTED' };",
+            "name": "Check Approval",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "CHECK_APPROVAL"
+        },
+        {
+          "id": "1773900011000",
+          "type": "SWITCH",
+          "inputs": [
+            {
+              "id": "1773900011000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "$output['1773900010000'].result.decision"
+            }
+          ],
+          "outcomes": {
+            "APPROVED": "1773900012000",
+            "REJECTED": "1773900013000"
+          },
+          "metadata": {
+            "name": "Approval Decision"
+          },
+          "outputSpecification": " ",
+          "convergenceTargetId": "end",
+          "code": "APPROVAL_DECISION"
+        },
+        {
+          "id": "1773900012000",
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "id": "1773900012000_1",
+              "name": "toList",
+              "type": "string",
+              "value": "procurement@example.com"
+            },
+            {
+              "id": "1773900012000_2",
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "1773900012000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "APPROVED: Dead Stock Disposition Plan"
+            },
+            {
+              "id": "1773900012000_4",
+              "name": "body",
+              "type": "string",
+              "value": "The dead stock disposition plan has been approved.\n\n$output['1773900008000']"
+            },
+            {
+              "id": "1773900012000_5",
+              "name": "attachments",
+              "type": "string",
+              "value": ""
+            }
+          ],
+          "outcomes": {
+            "success": "end"
+          },
+          "metadata": {
+            "name": "Email Procurement - Dead Stock Approved",
+            "type": "GENERIC"
+          },
+          "outputSpecification": " ",
+          "code": "EMAIL_PROCUREMENT_DEAD_STOCK_APPROVED"
+        },
+        {
+          "id": "1773900013000",
+          "type": "RETURN",
+          "inputs": [
+            {
+              "id": "1773900013000_1",
+              "name": "returnValue",
+              "type": "string",
+              "value": "REJECTED"
+            }
+          ],
+          "outcomes": {},
+          "metadata": {
+            "name": "Return Rejected"
+          },
+          "outputSpecification": " ",
+          "convergenceTargetId": "end",
+          "code": "RETURN_REJECTED"
+        },
+        {
+          "id": "1773900014000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900014000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "No dead stock was found. Summarize the healthy inventory aging profile.\n\nAging summary: $output['1773900004000'].result.summary\nCategories: $output['1773900004000'].result.categories\n\nProvide a positive summary noting no dead stock, and any recommendations for items approaching aging thresholds."
+            },
+            {
+              "id": "1773900014000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900014000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "end"
+          },
+          "metadata": {
+            "name": "Summarize Healthy Aging"
+          },
+          "outputSpecification": " ",
+          "code": "SUMMARIZE_HEALTHY_AGING"
+        },
+        {
+          "id": "end",
+          "type": "END",
+          "inputs": [],
+          "outcomes": {},
+          "metadata": {
+            "name": "End",
+            "description": "End of data pipeline"
+          },
+          "outputSpecification": " ",
+          "code": "END"
+        }
+      ],
+      "rootNode": "start",
+      "variables": [
+        {
+          "name": "AgingThresholdDays",
+          "type": "number",
+          "defaultValue": "365"
+        }
+      ],
+      "errorHandlers": [
+        {
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "name": "toList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        }
+      ]
+    },
+    "jsonSchemaName": "Workflow.spec",
+    "jsonSchemaVersion": "1",
+    "inputs": [],
+    "outputSpecification": " ",
+    "agentsValueMappings": [],
+    "humanApprovalFlag": true,
+    "triggers": [
+      {
+        "type": "REST",
+        "inputs": []
+      }
+    ],
+    "chatExpTPFileUploadEnabledFlag": false,
+    "chatExpThirdPartyDetails": [],
+    "policyIds": []
+  },
+  "dependencies": {
+    "boFunctionNodes": [
+      {
+        "ObjectProperties": {
+          "jsonSchemaName": "SupportedBusinessObject.objectProperties",
+          "jsonSchemaVersion": 1,
+          "tools": [
+            {
+              "bodyTemplate": "",
+              "description": "Get inventory onhand balances with optional query filter",
+              "id": 0,
+              "isNew": true,
+              "name": "getInventoryOnhandBalances",
+              "operationType": "GET",
+              "parameterDefinitions": [
+                {
+                  "dataType": "string",
+                  "description": "Query filter",
+                  "id": 1,
+                  "isToken": true,
+                  "name": "q"
+                }
+              ],
+              "resourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryOnhandBalances?q={q}",
+              "resourceType": "ADF_BC_FIXED_QUERY",
+              "sampleQueries": [],
+              "type": "BUS_OBJECT",
+              "useNativeAuthentication": true
+            }
+          ]
+        },
+        "ObjectCode": "INVENTORY_ONHAND_BALANCES",
+        "Family": "SCM",
+        "Product": "INVENTORY_MANAGEMENT",
+        "ObjectSource": "ADF_BC",
+        "Category": null,
+        "RestResourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryOnhandBalances",
+        "RestResourceIdentifier": "identifier_not_known",
+        "RestSupportedOperations": "{\"allowedOperations\":{\"GET\":true,\"POST\":true,\"PATCH\":true,\"DELETE\":true}}",
+        "ParentSupptObjectId": null,
+        "MandatoryFlag": false,
+        "SeededFlag": false,
+        "ObjectDisplayName": "Inventory Onhand Balances",
+        "Name": "Inventory Onhand Balances",
+        "Description": "Inventory onhand balances REST resource for querying stock levels",
+        "CreatedBy": "SCM_IMPL",
+        "CreationDate": "2026-03-28T00:00:00.000+00:00"
+      }
+    ],
+    "agentNodes": [],
+    "workflowNodes": [],
+    "documentProcessorNodes": [],
+    "ragDocumentToolNodes": [],
+    "toolNodes": [],
+    "externalRestNodes": []
+  },
+  "WorkflowCode": "INVENTORY_AGING_DEAD_STOCK_ADVISOR",
+  "Name": "Inventory Aging Dead Stock Advisor",
+  "Description": "Analyzes inventory onhand balances by aging category (Current, Aging, Slow Moving, Dead Stock) and routes dead stock disposition plans through human approval before notifying procurement.",
+  "Family": "SCM",
+  "Product": "INVENTORY_MANAGEMENT",
+  "HiddenFlag": false,
+  "UseCaseId": "NA",
+  "SourceWorkflowId": null,
+  "AccessModifier": "public",
+  "StartQuestionOne": null,
+  "StartQuestionTwo": null,
+  "StartQuestionThree": null,
+  "FollowUpPromptEnabledFlag": false,
+  "FollowUpPrompt": "Based on the following conversion: $param.system_context.chat_history generate $param.system_context.number_of_follow_up_questions\nfollow up questions only while strictly adhering to the JSON Schema format mentioned below. Remove the ```json markdown from the output.\nHere is the JSON Schema format the output should adhere to:\n[{\"question\": \"\"}, {\"question\": \"\"}, {\"question\": \"\"}",
+  "Architecture": "data_pipeline",
+  "MaximumInteractions": null,
+  "StartAgentId": null,
+  "agents": [],
+  "agentMappings": [],
+  "partnerMetadata": {
+    "Description": "Inventory Aging Dead Stock Advisor - Categorizes inventory by age and manages dead stock disposition",
+    "Name": "Mitch Kunar"
+  }
+}

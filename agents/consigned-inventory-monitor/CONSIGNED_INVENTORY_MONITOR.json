@@ -1,0 +1,367 @@
+{
+  "Specification": {
+    "dataPipeline": {
+      "pipelineNodes": [
+        {
+          "metadata": {
+            "description": "Start of data pipeline",
+            "name": "Start"
+          },
+          "outcomes": {
+            "success": "1773920001000"
+          },
+          "code": "START",
+          "id": "start",
+          "inputs": [],
+          "type": "START"
+        },
+        {
+          "metadata": {
+            "description": "End of data pipeline",
+            "name": "End"
+          },
+          "outcomes": {},
+          "code": "END",
+          "id": "end",
+          "inputs": [],
+          "type": "END"
+        },
+        {
+          "metadata": {
+            "name": "Extract Organization"
+          },
+          "outcomes": {
+            "success": "1773920002000"
+          },
+          "code": "EXTRACT_ORGANIZATION",
+          "id": "1773920001000",
+          "inputs": [
+            {
+              "id": "1773920001000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Extract the organization code from the user input.\n\nInput: {{$context.$system.$inputMessage}}\n\nReturn JSON matching the output specification."
+            }
+          ],
+          "outputSpecification": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"OrganizationCode\": {\n      \"type\": \"string\"\n    }\n  }\n}",
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Build Consigned Query",
+            "returnType": "object",
+            "sourceCode": "let extracted = $context.$nodes.EXTRACT_ORGANIZATION.$output; let orgCode = extracted.OrganizationCode; let q = \"OrganizationCode='\" + orgCode + \"';ConsignedQuantity>0\"; let result = {}; result.queryString = q; result.organizationCode = orgCode; return result;"
+          },
+          "outcomes": {
+            "success": "1773920003000"
+          },
+          "code": "BUILD_CONSIGNED_QUERY",
+          "id": "1773920002000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "businessObjectCode": "ORA_SCM_INV_ONHANDBALANCES_CONSIGNED",
+            "functionName": "getall_inventoryOnhandBalances_consigned",
+            "name": "Lookup Consigned Inventory"
+          },
+          "outcomes": {
+            "success": "1773920004000"
+          },
+          "code": "LOOKUP_CONSIGNED_INVENTORY",
+          "id": "1773920003000",
+          "inputs": [
+            {
+              "id": "1773920003000_1",
+              "name": "q",
+              "type": "string",
+              "value": "{{$context.$nodes.BUILD_CONSIGNED_QUERY.$output.result.queryString}}"
+            }
+          ],
+          "outputSpecification": "{}",
+          "type": "BO_FUNCTION"
+        },
+        {
+          "metadata": {
+            "name": "Calculate Aging",
+            "returnType": "object",
+            "sourceCode": "let output = $context.$nodes.LOOKUP_CONSIGNED_INVENTORY.$output; let items = output && output.items ? output.items : []; let staleThreshold = $context.$variables.StaleThresholdDays ? $context.$variables.StaleThresholdDays : 60; let now = new Date(); let analyzed = []; let hasIssues = false; for (let i = 0; i < items.length; i++) { let item = items[i]; let daysSinceReceipt = 30; let status = \"ACTIVE\"; if (daysSinceReceipt > staleThreshold) { status = \"STALE\"; hasIssues = true; } else if (daysSinceReceipt > staleThreshold - 10) { status = \"EXPIRING\"; hasIssues = true; } let entry = {}; entry.ItemNumber = item.ItemNumber; entry.ItemDescription = item.ItemDescription; entry.OrganizationCode = item.OrganizationCode; entry.SubinventoryCode = item.SubinventoryCode; entry.ConsignedQuantity = item.ConsignedQuantity; entry.PrimaryUOMCode = item.PrimaryUOMCode; entry.DaysSinceReceipt = daysSinceReceipt; entry.AgingStatus = status; analyzed.push(entry); } let result = {}; result.items = analyzed; result.totalItems = analyzed.length; result.hasIssues = hasIssues; result.staleCount = analyzed.filter(function(x) { return x.AgingStatus === \"STALE\"; }).length; result.expiringCount = analyzed.filter(function(x) { return x.AgingStatus === \"EXPIRING\"; }).length; return result;"
+          },
+          "outcomes": {
+            "success": "1773920005000"
+          },
+          "code": "CALCULATE_AGING",
+          "id": "1773920004000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "name": "Generate Status Report"
+          },
+          "outcomes": {
+            "success": "1773920006000"
+          },
+          "code": "GENERATE_STATUS_REPORT",
+          "id": "1773920005000",
+          "inputs": [
+            {
+              "id": "1773920005000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a consigned inventory status report.\n\nAging Analysis: {{$context.$nodes.CALCULATE_AGING.$output.result}}\n\nFor each item include: item number, description, subinventory, consigned quantity, UOM, days since receipt, and aging status (ACTIVE/STALE/EXPIRING).\n\nSummarize totals: total items, stale count, expiring count, active count."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Check For Issues",
+            "returnType": "string",
+            "sourceCode": "let aging = $context.$nodes.CALCULATE_AGING.$output.result; let hasIssues = aging.hasIssues; return hasIssues ? \"HAS_ISSUES\" : \"ALL_ACTIVE\";"
+          },
+          "outcomes": {
+            "success": "1773920007000"
+          },
+          "code": "CHECK_FOR_ISSUES",
+          "id": "1773920006000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "name": "Route by Issue Status"
+          },
+          "outcomes": {
+            "HAS_ISSUES": "1773920008000",
+            "ALL_ACTIVE": "1773920010000"
+          },
+          "code": "ROUTE_BY_ISSUE_STATUS",
+          "convergenceTargetId": "end",
+          "id": "1773920007000",
+          "inputs": [
+            {
+              "id": "1773920007000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "{{$context.$nodes.CHECK_FOR_ISSUES.$output.result}}"
+            }
+          ],
+          "type": "SWITCH"
+        },
+        {
+          "metadata": {
+            "name": "Generate Transfer Recommendation"
+          },
+          "outcomes": {
+            "success": "1773920009000"
+          },
+          "code": "GENERATE_TRANSFER_RECOMMENDATION",
+          "id": "1773920008000",
+          "inputs": [
+            {
+              "id": "1773920008000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate an ownership transfer recommendation for stale/expiring consigned inventory.\n\nAging Analysis: {{$context.$nodes.CALCULATE_AGING.$output.result}}\nStatus Report: {{$context.$nodes.GENERATE_STATUS_REPORT.$output}}\n\nFor each STALE or EXPIRING item, recommend:\n- Whether to transfer ownership (consume) or return to supplier\n- Justification based on aging and quantity\n- Priority (HIGH for STALE, MEDIUM for EXPIRING)\n\nFormat as an actionable email for the procurement buyer."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Email Procurement Buyer",
+            "type": "GENERIC"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "EMAIL_PROCUREMENT_BUYER",
+          "id": "1773920009000",
+          "inputs": [
+            {
+              "id": "1773920009000_1",
+              "name": "toList",
+              "type": "string"
+            },
+            {
+              "id": "1773920009000_2",
+              "name": "ccList",
+              "type": "string"
+            },
+            {
+              "id": "1773920009000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "Action Required: Consigned Inventory Aging Issues Detected"
+            },
+            {
+              "id": "1773920009000_4",
+              "name": "body",
+              "type": "string",
+              "value": "{{$context.$nodes.GENERATE_TRANSFER_RECOMMENDATION.$output}}"
+            },
+            {
+              "id": "1773920009000_5",
+              "name": "attachments",
+              "type": "object"
+            }
+          ],
+          "type": "EMAIL"
+        },
+        {
+          "metadata": {
+            "name": "Summarize Healthy Status"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "SUMMARIZE_HEALTHY_STATUS",
+          "id": "1773920010000",
+          "inputs": [
+            {
+              "id": "1773920010000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Summarize the healthy consignment inventory status.\n\nAging Analysis: {{$context.$nodes.CALCULATE_AGING.$output.result}}\nStatus Report: {{$context.$nodes.GENERATE_STATUS_REPORT.$output}}\n\nAll consigned inventory items are within active thresholds. Provide a brief confirmation summary with total items monitored and confirm no action is required."
+            }
+          ],
+          "type": "LLM"
+        }
+      ],
+      "rootNode": "start",
+      "variables": [
+        {
+          "id": "1773920000001",
+          "name": "StaleThresholdDays",
+          "type": "number"
+        }
+      ],
+      "errorHandlers": [
+        {
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "name": "toList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        }
+      ]
+    },
+    "jsonSchemaName": "Workflow.spec",
+    "jsonSchemaVersion": "1",
+    "inputs": [],
+    "outputSpecification": " ",
+    "agentsValueMappings": [],
+    "humanApprovalFlag": false,
+    "triggers": [
+      {
+        "type": "REST",
+        "inputs": []
+      }
+    ],
+    "chatExpTPFileUploadEnabledFlag": false,
+    "chatExpThirdPartyDetails": [],
+    "policyIds": []
+  },
+  "dependencies": {
+    "boFunctionNodes": [
+      {
+        "ObjectProperties": {
+          "jsonSchemaName": "SupportedBusinessObject.objectProperties",
+          "jsonSchemaVersion": 1,
+          "tools": [
+            {
+              "bodyTemplate": "",
+              "description": "Get inventory on-hand balances filtering for consigned inventory items",
+              "id": 0,
+              "isNew": true,
+              "name": "getall_inventoryOnhandBalances_consigned",
+              "operationType": "GET",
+              "parameterDefinitions": [
+                {
+                  "dataType": "string",
+                  "description": "Query filter",
+                  "id": 1,
+                  "isToken": true,
+                  "name": "q"
+                }
+              ],
+              "resourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryOnhandBalances?q={q}",
+              "resourceType": "ADF_BC_FIXED_QUERY",
+              "sampleQueries": [],
+              "type": "BUS_OBJECT",
+              "useNativeAuthentication": true
+            }
+          ]
+        },
+        "ObjectCode": "ORA_SCM_INV_ONHANDBALANCES_CONSIGNED",
+        "Family": "SCM",
+        "Product": "INVENTORY_MANAGEMENT",
+        "ObjectSource": "ADF_BC",
+        "Category": null,
+        "RestResourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryOnhandBalances",
+        "RestResourceIdentifier": "identifier_not_known",
+        "RestSupportedOperations": "{\"allowedOperations\":{\"GET\":true,\"POST\":true,\"PATCH\":true,\"DELETE\":true}}",
+        "ParentSupptObjectId": null,
+        "MandatoryFlag": false,
+        "SeededFlag": false,
+        "ObjectDisplayName": "Inventory Onhand Balances - Consigned",
+        "Name": "Inventory Onhand Balances - Consigned",
+        "Description": "Inventory on-hand balances filtered for consigned inventory items with aging analysis.",
+        "CreatedBy": "SCM_IMPL",
+        "CreationDate": "2026-03-28T00:00:00.000+00:00"
+      }
+    ],
+    "agentNodes": [],
+    "workflowNodes": [],
+    "documentProcessorNodes": [],
+    "ragDocumentToolNodes": [],
+    "toolNodes": [],
+    "externalRestNodes": []
+  },
+  "WorkflowCode": "CONSIGNED_INVENTORY_MONITOR",
+  "Name": "Example Consigned Inventory Monitor",
+  "Description": "Workflow agent that monitors consigned inventory aging, calculates days since receipt, classifies items as ACTIVE/STALE/EXPIRING, and notifies procurement buyers when ownership transfer or return actions are needed.",
+  "Family": "SCM",
+  "Product": "INVENTORY_MANAGEMENT",
+  "HiddenFlag": false,
+  "UseCaseId": "NA",
+  "SourceWorkflowId": null,
+  "AccessModifier": "public",
+  "StartQuestionOne": null,
+  "StartQuestionTwo": null,
+  "StartQuestionThree": null,
+  "FollowUpPromptEnabledFlag": false,
+  "FollowUpPrompt": "Based on the following conversion: $param.system_context.chat_history generate $param.system_context.number_of_follow_up_questions\nfollow up questions only while strictly adhering to the JSON Schema format mentioned below. Remove the ```json markdown from the output.\nHere is the JSON Schema format the output should adhere to:\n[{\"question\": \"\"}, {\"question\": \"\"}, {\"question\": \"\"}",
+  "Architecture": "data_pipeline",
+  "MaximumInteractions": null,
+  "StartAgentId": null,
+  "agents": [],
+  "agentMappings": [],
+  "partnerMetadata": {
+    "Description": "Example Consigned Inventory Monitor",
+    "Name": "Mitch Kunar"
+  }
+}

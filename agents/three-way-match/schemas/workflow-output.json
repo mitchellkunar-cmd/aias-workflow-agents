@@ -1,0 +1,51 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "type": "object",
+    "properties": {
+        "Status": {
+            "type": "string",
+            "description": "MATCHED, PARTIAL_MATCH, MISMATCH, NO_PO_FOUND, NO_RECEIPT_FOUND, ERROR"
+        },
+        "InvoiceNumber": {
+            "type": "string"
+        },
+        "PONumber": {
+            "type": "string"
+        },
+        "ReceiptNumber": {
+            "type": "string"
+        },
+        "SupplierName": {
+            "type": "string"
+        },
+        "InvoiceAmount": {
+            "type": "number"
+        },
+        "POAmount": {
+            "type": "number"
+        },
+        "ReceiptAmount": {
+            "type": "number"
+        },
+        "TotalVariance": {
+            "type": "number"
+        },
+        "Action": {
+            "type": "string",
+            "description": "AUTO_APPROVED, APPROVED_AFTER_REVIEW, REJECTED, HELD, PENDING_RECEIPT, PENDING_PO"
+        },
+        "FusionInvoiceId": {
+            "type": "string",
+            "description": "Invoice ID in Oracle Fusion (if validated/created)"
+        },
+        "MatchedLineCount": {
+            "type": "number"
+        },
+        "ExceptionLineCount": {
+            "type": "number"
+        },
+        "Summary": {
+            "type": "string"
+        }
+    }
+}

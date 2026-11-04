@@ -1,0 +1,374 @@
+{
+    "testSuite": "AP 3-Way Match Agent — Evaluation Set",
+    "version": "1.0",
+    "description": "Regression test cases covering happy path, exceptions, and edge cases",
+    "testCases": [
+        {
+            "id": "TC-001",
+            "name": "Perfect Match — All Lines Match Within Tolerance",
+            "category": "HAPPY_PATH",
+            "input": {
+                "message": "Process this invoice",
+                "attachment": "invoice-perfect-match.pdf",
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-001",
+                    "InvoiceDate": "2026-03-01",
+                    "SupplierName": "Acme Industrial Supply",
+                    "PONumber": "PO-100200",
+                    "Currency": "USD",
+                    "TotalAmount": 15000.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "WIDGET-A100", "Quantity": 100, "UnitPrice": 50.00, "Amount": 5000.00 },
+                        { "LineNumber": 2, "ItemNumber": "GADGET-B200", "Quantity": 200, "UnitPrice": 25.00, "Amount": 5000.00 },
+                        { "LineNumber": 3, "ItemNumber": "BOLT-C300", "Quantity": 500, "UnitPrice": 10.00, "Amount": 5000.00 }
+                    ]
+                }
+            },
+            "expectedOutput": {
+                "Status": "MATCHED",
+                "Action": "AUTO_APPROVED",
+                "MatchedLineCount": 3,
+                "ExceptionLineCount": 0
+            },
+            "assertions": [
+                "Status == MATCHED",
+                "Action == AUTO_APPROVED",
+                "All line QuantityMatch == PASS",
+                "All line PriceMatch == PASS",
+                "Invoice validated in Fusion",
+                "Auto-approval email sent"
+            ]
+        },
+        {
+            "id": "TC-002",
+            "name": "Minor Price Variance — Within Tolerance",
+            "category": "HAPPY_PATH",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-002",
+                    "SupplierName": "Acme Industrial Supply",
+                    "PONumber": "PO-100201",
+                    "Currency": "USD",
+                    "TotalAmount": 5025.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "WIDGET-A100", "Quantity": 100, "UnitPrice": 50.25, "Amount": 5025.00 }
+                    ]
+                },
+                "poData": {
+                    "lines": [
+                        { "ItemNumber": "WIDGET-A100", "Quantity": 100, "UnitPrice": 50.00, "Amount": 5000.00 }
+                    ]
+                },
+                "receiptData": {
+                    "lines": [
+                        { "ItemNumber": "WIDGET-A100", "QuantityReceived": 100 }
+                    ]
+                }
+            },
+            "expectedOutput": {
+                "Status": "MATCHED",
+                "Action": "AUTO_APPROVED",
+                "TotalVariance": 25.00
+            },
+            "assertions": [
+                "Status == MATCHED (price within $0.50 tolerance)",
+                "PriceMatch == PASS for line 1",
+                "Auto-approved despite $0.25/unit variance"
+            ]
+        },
+        {
+            "id": "TC-003",
+            "name": "Partial Match — Quantity Over-Billed on One Line",
+            "category": "PARTIAL_MATCH",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-003",
+                    "SupplierName": "GlobalParts Inc",
+                    "PONumber": "PO-100300",
+                    "Currency": "USD",
+                    "TotalAmount": 12500.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "PART-X1", "Quantity": 100, "UnitPrice": 50.00, "Amount": 5000.00 },
+                        { "LineNumber": 2, "ItemNumber": "PART-X2", "Quantity": 150, "UnitPrice": 50.00, "Amount": 7500.00 }
+                    ]
+                },
+                "poData": {
+                    "lines": [
+                        { "ItemNumber": "PART-X1", "Quantity": 100, "UnitPrice": 50.00, "Amount": 5000.00 },
+                        { "ItemNumber": "PART-X2", "Quantity": 100, "UnitPrice": 50.00, "Amount": 5000.00 }
+                    ]
+                },
+                "receiptData": {
+                    "lines": [
+                        { "ItemNumber": "PART-X1", "QuantityReceived": 100 },
+                        { "ItemNumber": "PART-X2", "QuantityReceived": 100 }
+                    ]
+                }
+            },
+            "expectedOutput": {
+                "Status": "PARTIAL_MATCH",
+                "Action": "APPROVED_AFTER_REVIEW",
+                "ExceptionLineCount": 1
+            },
+            "assertions": [
+                "Status == PARTIAL_MATCH",
+                "Line 1 QuantityMatch == PASS",
+                "Line 2 QuantityMatch == FAIL (150 invoiced vs 100 received)",
+                "Line 2 RootCause == QUANTITY_OVERBILLED",
+                "Routed to Human Approval",
+                "Exception summary generated"
+            ]
+        },
+        {
+            "id": "TC-004",
+            "name": "Mismatch — Price Change + Quantity Over-Billed",
+            "category": "MISMATCH",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-004",
+                    "SupplierName": "Premium Metals Co",
+                    "PONumber": "PO-100400",
+                    "Currency": "USD",
+                    "TotalAmount": 25000.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "STEEL-PLATE-10", "Quantity": 200, "UnitPrice": 75.00, "Amount": 15000.00 },
+                        { "LineNumber": 2, "ItemNumber": "ALU-BAR-20", "Quantity": 100, "UnitPrice": 100.00, "Amount": 10000.00 }
+                    ]
+                },
+                "poData": {
+                    "lines": [
+                        { "ItemNumber": "STEEL-PLATE-10", "Quantity": 150, "UnitPrice": 60.00, "Amount": 9000.00 },
+                        { "ItemNumber": "ALU-BAR-20", "Quantity": 100, "UnitPrice": 80.00, "Amount": 8000.00 }
+                    ]
+                },
+                "receiptData": {
+                    "lines": [
+                        { "ItemNumber": "STEEL-PLATE-10", "QuantityReceived": 150 },
+                        { "ItemNumber": "ALU-BAR-20", "QuantityReceived": 100 }
+                    ]
+                }
+            },
+            "expectedOutput": {
+                "Status": "MISMATCH",
+                "Action": "HELD",
+                "TotalVariance": 8000.00
+            },
+            "assertions": [
+                "Status == MISMATCH",
+                "Line 1 QuantityMatch == FAIL (200 vs 150 received) — QUANTITY_OVERBILLED",
+                "Line 1 PriceMatch == FAIL ($75 vs $60 PO) — PRICE_CHANGE",
+                "Line 2 PriceMatch == FAIL ($100 vs $80 PO) — PRICE_CHANGE",
+                "Invoice placed on HOLD",
+                "Mismatch report emailed to AP + Procurement",
+                "Total variance $8,000 flagged"
+            ]
+        },
+        {
+            "id": "TC-005",
+            "name": "No PO Found — Missing PO Reference",
+            "category": "EXCEPTION",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-005",
+                    "SupplierName": "Unknown Supplier LLC",
+                    "PONumber": null,
+                    "Currency": "USD",
+                    "TotalAmount": 3000.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "MISC-001", "Quantity": 10, "UnitPrice": 300.00, "Amount": 3000.00 }
+                    ],
+                    "ValidationErrors": [
+                        { "Field": "PONumber", "Error": "No PO number found on invoice" }
+                    ]
+                }
+            },
+            "expectedOutput": {
+                "Status": "NO_PO_FOUND",
+                "Action": "PENDING_PO"
+            },
+            "assertions": [
+                "Status == NO_PO_FOUND",
+                "Early exit at Node 5",
+                "Email sent to AP with details",
+                "No Fusion invoice created"
+            ]
+        },
+        {
+            "id": "TC-006",
+            "name": "No Receipt — Goods Not Yet Received",
+            "category": "EXCEPTION",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-006",
+                    "SupplierName": "FastShip Logistics",
+                    "PONumber": "PO-100600",
+                    "Currency": "USD",
+                    "TotalAmount": 8000.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "CONTAINER-L", "Quantity": 20, "UnitPrice": 400.00, "Amount": 8000.00 }
+                    ]
+                },
+                "poExists": true,
+                "receiptExists": false
+            },
+            "expectedOutput": {
+                "Status": "NO_RECEIPT_FOUND",
+                "Action": "PENDING_RECEIPT"
+            },
+            "assertions": [
+                "Status == NO_RECEIPT_FOUND",
+                "Early exit at Node 8",
+                "Email sent to AP + Receiving",
+                "Invoice placed on hold pending receipt"
+            ]
+        },
+        {
+            "id": "TC-007",
+            "name": "Partial Delivery — Receipt Less Than PO Qty",
+            "category": "PARTIAL_MATCH",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-007",
+                    "SupplierName": "BulkGoods Corp",
+                    "PONumber": "PO-100700",
+                    "Currency": "USD",
+                    "TotalAmount": 2500.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "CHEM-500", "Quantity": 50, "UnitPrice": 50.00, "Amount": 2500.00 }
+                    ]
+                },
+                "poData": {
+                    "lines": [
+                        { "ItemNumber": "CHEM-500", "Quantity": 100, "UnitPrice": 50.00, "Amount": 5000.00 }
+                    ]
+                },
+                "receiptData": {
+                    "lines": [
+                        { "ItemNumber": "CHEM-500", "QuantityReceived": 50 }
+                    ]
+                }
+            },
+            "expectedOutput": {
+                "Status": "MATCHED",
+                "Action": "AUTO_APPROVED"
+            },
+            "assertions": [
+                "Status == MATCHED (invoice qty == receipt qty, both ≤ PO qty)",
+                "Invoice for partial delivery is valid",
+                "Auto-approved — supplier invoiced for what was delivered"
+            ]
+        },
+        {
+            "id": "TC-008",
+            "name": "Currency Mismatch — Invoice USD vs PO EUR",
+            "category": "MISMATCH",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-008",
+                    "SupplierName": "EuroTech GmbH",
+                    "PONumber": "PO-100800",
+                    "Currency": "USD",
+                    "TotalAmount": 11000.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "SENSOR-EU", "Quantity": 10, "UnitPrice": 1100.00, "Amount": 11000.00 }
+                    ]
+                },
+                "poData": {
+                    "currency": "EUR",
+                    "lines": [
+                        { "ItemNumber": "SENSOR-EU", "Quantity": 10, "UnitPrice": 1000.00, "Amount": 10000.00 }
+                    ]
+                }
+            },
+            "expectedOutput": {
+                "Status": "MISMATCH",
+                "Flags": ["CURRENCY_MISMATCH"]
+            },
+            "assertions": [
+                "Status == MISMATCH",
+                "Flag CURRENCY_MISMATCH raised",
+                "Cannot compare amounts across currencies without conversion",
+                "Routed to AP Manager for manual review"
+            ]
+        },
+        {
+            "id": "TC-009",
+            "name": "Duplicate Invoice Detection",
+            "category": "EXCEPTION",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-001",
+                    "SupplierName": "Acme Industrial Supply",
+                    "PONumber": "PO-100200",
+                    "Currency": "USD",
+                    "TotalAmount": 15000.00
+                },
+                "existingInvoice": {
+                    "InvoiceNumber": "INV-2026-001",
+                    "SupplierName": "Acme Industrial Supply",
+                    "Amount": 15000.00,
+                    "Status": "VALIDATED"
+                }
+            },
+            "expectedOutput": {
+                "Status": "MISMATCH",
+                "Flags": ["DUPLICATE_SUSPECT"]
+            },
+            "assertions": [
+                "Flag DUPLICATE_SUSPECT raised",
+                "Same invoice number + supplier + amount as existing",
+                "Invoice held, not auto-approved",
+                "Alert sent to AP"
+            ]
+        },
+        {
+            "id": "TC-010",
+            "name": "Multi-Line Mixed Results — Some Pass, Some Fail",
+            "category": "PARTIAL_MATCH",
+            "input": {
+                "invoiceData": {
+                    "InvoiceNumber": "INV-2026-010",
+                    "SupplierName": "MultiParts Wholesale",
+                    "PONumber": "PO-101000",
+                    "Currency": "USD",
+                    "TotalAmount": 23000.00,
+                    "Lines": [
+                        { "LineNumber": 1, "ItemNumber": "ITEM-A", "Quantity": 100, "UnitPrice": 50.00, "Amount": 5000.00 },
+                        { "LineNumber": 2, "ItemNumber": "ITEM-B", "Quantity": 200, "UnitPrice": 40.00, "Amount": 8000.00 },
+                        { "LineNumber": 3, "ItemNumber": "ITEM-C", "Quantity": 50, "UnitPrice": 100.00, "Amount": 5000.00 },
+                        { "LineNumber": 4, "ItemNumber": "ITEM-D", "Quantity": 25, "UnitPrice": 200.00, "Amount": 5000.00 }
+                    ]
+                },
+                "poData": {
+                    "lines": [
+                        { "ItemNumber": "ITEM-A", "Quantity": 100, "UnitPrice": 50.00, "Amount": 5000.00 },
+                        { "ItemNumber": "ITEM-B", "Quantity": 200, "UnitPrice": 35.00, "Amount": 7000.00 },
+                        { "ItemNumber": "ITEM-C", "Quantity": 50, "UnitPrice": 100.00, "Amount": 5000.00 },
+                        { "ItemNumber": "ITEM-D", "Quantity": 20, "UnitPrice": 200.00, "Amount": 4000.00 }
+                    ]
+                },
+                "receiptData": {
+                    "lines": [
+                        { "ItemNumber": "ITEM-A", "QuantityReceived": 100 },
+                        { "ItemNumber": "ITEM-B", "QuantityReceived": 200 },
+                        { "ItemNumber": "ITEM-C", "QuantityReceived": 50 },
+                        { "ItemNumber": "ITEM-D", "QuantityReceived": 20 }
+                    ]
+                }
+            },
+            "expectedOutput": {
+                "Status": "PARTIAL_MATCH",
+                "MatchedLineCount": 2,
+                "ExceptionLineCount": 2
+            },
+            "assertions": [
+                "Line 1: PASS (exact match)",
+                "Line 2: FAIL PriceMatch ($40 vs $35 PO = 14.3% variance) — PRICE_CHANGE",
+                "Line 3: PASS (exact match)",
+                "Line 4: FAIL QuantityMatch (25 vs 20 received) — QUANTITY_OVERBILLED",
+                "Status == PARTIAL_MATCH (2 pass, 2 fail)",
+                "Routed to AP Manager for review"
+            ]
+        }
+    ]
+}

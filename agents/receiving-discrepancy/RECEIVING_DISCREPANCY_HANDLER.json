@@ -1,0 +1,577 @@
+{
+  "Specification": {
+    "dataPipeline": {
+      "pipelineNodes": [
+        {
+          "id": "start",
+          "type": "START",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900001000"
+          },
+          "metadata": {
+            "name": "Start",
+            "description": "Start of data pipeline"
+          },
+          "outputSpecification": " ",
+          "code": "START"
+        },
+        {
+          "id": "1773900001000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900001000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "You are a receiving specialist. Extract the receipt number and purchase order number from the user request.\n\nUser request: $input.text\n\nReturn a JSON object with:\n- receiptNumber: the receipt number mentioned\n- orderNumber: the purchase order number mentioned\n- organizationCode: the organization code if mentioned, otherwise null"
+            },
+            {
+              "id": "1773900001000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900001000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900002000"
+          },
+          "metadata": {
+            "name": "Extract Receipt and PO Info"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"receiptNumber\":{\"type\":\"string\"},\"orderNumber\":{\"type\":\"string\"},\"organizationCode\":{\"type\":\"string\"}},\"required\":[\"receiptNumber\",\"orderNumber\"]}",
+          "code": "EXTRACT_RECEIPT_AND_PO_INFO"
+        },
+        {
+          "id": "1773900002000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900003000"
+          },
+          "metadata": {
+            "sourceCode": "var extracted = $context.$nodes.EXTRACT_RECEIPT_AND_PO_INFO.$output; var receiptQuery = \"ReceiptNumber='\" + extracted.receiptNumber + \"'\"; var poQuery = \"OrderNumber='\" + extracted.orderNumber + \"'\"; if (extracted.organizationCode) { receiptQuery += \" AND OrganizationCode='\" + extracted.organizationCode + \"'\"; } return { receiptQuery: receiptQuery, poQuery: poQuery };",
+            "name": "Build Queries",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "BUILD_QUERIES"
+        },
+        {
+          "id": "1773900003000",
+          "type": "BO_FUNCTION",
+          "inputs": [
+            {
+              "id": "1773900003000_1",
+              "name": "q",
+              "type": "string",
+              "value": "$output['1773900002000'].result.receiptQuery"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900004000"
+          },
+          "metadata": {
+            "businessObjectCode": "RECEIVING_RECEIPT_REQUESTS",
+            "toolName": "getReceivingReceiptRequests",
+            "operationType": "GET",
+            "name": "Lookup Receiving Receipts"
+          },
+          "outputSpecification": "{}",
+          "code": "LOOKUP_RECEIVING_RECEIPTS"
+        },
+        {
+          "id": "1773900004000",
+          "type": "BO_FUNCTION",
+          "inputs": [
+            {
+              "id": "1773900004000_1",
+              "name": "q",
+              "type": "string",
+              "value": "$output['1773900002000'].result.poQuery"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900005000"
+          },
+          "metadata": {
+            "businessObjectCode": "PURCHASE_ORDERS",
+            "toolName": "getPurchaseOrders",
+            "operationType": "GET",
+            "name": "Lookup Purchase Orders"
+          },
+          "outputSpecification": "{}",
+          "code": "LOOKUP_PURCHASE_ORDERS"
+        },
+        {
+          "id": "1773900005000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900006000"
+          },
+          "metadata": {
+            "sourceCode": "var receiptData = $context.$nodes.LOOKUP_RECEIVING_RECEIPTS.$output; var poData = $context.$nodes.LOOKUP_PURCHASE_ORDERS.$output; var tolerance = input.variables.TolerancePercent || 5; var receiptLines = (receiptData.items && receiptData.items[0] && receiptData.items[0].lines) || []; var poLines = (poData.items && poData.items[0] && poData.items[0].lines) || []; var discrepancies = []; var hasOver = false; var hasShort = false; for (var i = 0; i < receiptLines.length; i++) { var rLine = receiptLines[i]; for (var j = 0; j < poLines.length; j++) { var pLine = poLines[j]; if (rLine.ItemNumber === pLine.ItemNumber) { var ordered = pLine.Quantity || 0; var received = rLine.QuantityReceived || 0; var diff = received - ordered; var pct = ordered > 0 ? Math.abs(diff / ordered) * 100 : 0; if (pct > tolerance) { discrepancies.push({ itemNumber: rLine.ItemNumber, ordered: ordered, received: received, diffPercent: Math.round(pct * 100) / 100, type: diff > 0 ? 'OVER_RECEIPT' : 'SHORT_RECEIPT' }); if (diff > 0) hasOver = true; if (diff < 0) hasShort = true; } } } } var classification = 'MATCH'; if (hasOver) classification = 'OVER_RECEIPT'; else if (hasShort) classification = 'SHORT_RECEIPT'; return { discrepancies: discrepancies, classification: classification, toleranceUsed: tolerance };",
+            "name": "Compare Quantities",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "COMPARE_QUANTITIES"
+        },
+        {
+          "id": "1773900006000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900006000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "You are a receiving discrepancy classifier. Based on the comparison results, confirm the classification.\n\nComparison results: $output['1773900005000'].result\n\nReturn the classification as one of: MATCH, OVER_RECEIPT, SHORT_RECEIPT"
+            },
+            {
+              "id": "1773900006000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900006000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900007000"
+          },
+          "metadata": {
+            "name": "Classify Discrepancy"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"classification\":{\"type\":\"string\"}},\"required\":[\"classification\"]}",
+          "code": "CLASSIFY_DISCREPANCY"
+        },
+        {
+          "id": "1773900007000",
+          "type": "SWITCH",
+          "inputs": [
+            {
+              "id": "1773900007000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "$output['1773900005000'].result.classification"
+            }
+          ],
+          "outcomes": {
+            "MATCH": "1773900008000",
+            "OVER_RECEIPT": "1773900009000",
+            "SHORT_RECEIPT": "1773900011000"
+          },
+          "metadata": {
+            "name": "Route by Discrepancy Type"
+          },
+          "outputSpecification": " ",
+          "convergenceTargetId": "end",
+          "code": "ROUTE_BY_DISCREPANCY_TYPE"
+        },
+        {
+          "id": "1773900008000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900008000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "The receipt matched the purchase order within tolerance. Summarize the clean receipt.\n\nReceipt data: $output['1773900003000']\nPO data: $output['1773900004000']\nTolerance used: $output['1773900005000'].result.toleranceUsed%\n\nProvide a brief professional summary confirming quantities match."
+            },
+            {
+              "id": "1773900008000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900008000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "end"
+          },
+          "metadata": {
+            "name": "Summarize Clean Receipt"
+          },
+          "outputSpecification": " ",
+          "code": "SUMMARIZE_CLEAN_RECEIPT"
+        },
+        {
+          "id": "1773900009000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900009000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a discrepancy report for OVER_RECEIPT. The following lines exceeded the tolerance threshold.\n\nDiscrepancies: $output['1773900005000'].result.discrepancies\nReceipt data: $output['1773900003000']\nPO data: $output['1773900004000']\n\nFormat as a professional discrepancy report with item numbers, ordered vs received quantities, and recommended actions."
+            },
+            {
+              "id": "1773900009000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900009000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900010000"
+          },
+          "metadata": {
+            "name": "Generate Over-Receipt Report"
+          },
+          "outputSpecification": " ",
+          "code": "GENERATE_OVERRECEIPT_REPORT"
+        },
+        {
+          "id": "1773900010000",
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "id": "1773900010000_1",
+              "name": "toList",
+              "type": "string",
+              "value": "procurement@example.com"
+            },
+            {
+              "id": "1773900010000_2",
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "1773900010000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "OVER RECEIPT Discrepancy Detected"
+            },
+            {
+              "id": "1773900010000_4",
+              "name": "body",
+              "type": "string",
+              "value": "$output['1773900009000']"
+            },
+            {
+              "id": "1773900010000_5",
+              "name": "attachments",
+              "type": "string",
+              "value": ""
+            }
+          ],
+          "outcomes": {
+            "success": "1773900013000"
+          },
+          "metadata": {
+            "name": "Email Procurement - Over Receipt",
+            "type": "GENERIC"
+          },
+          "outputSpecification": " ",
+          "code": "EMAIL_PROCUREMENT_OVER_RECEIPT"
+        },
+        {
+          "id": "1773900013000",
+          "type": "RETURN",
+          "inputs": [
+            {
+              "id": "1773900013000_1",
+              "name": "returnValue",
+              "type": "string",
+              "value": "OVER_RECEIPT"
+            }
+          ],
+          "outcomes": {},
+          "metadata": {
+            "name": "Return Over Receipt"
+          },
+          "outputSpecification": " ",
+          "convergenceTargetId": "end",
+          "code": "RETURN_OVER_RECEIPT"
+        },
+        {
+          "id": "1773900011000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900011000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a shortage report for SHORT_RECEIPT. The following lines were received under the expected quantity beyond tolerance.\n\nDiscrepancies: $output['1773900005000'].result.discrepancies\nReceipt data: $output['1773900003000']\nPO data: $output['1773900004000']\n\nFormat as a professional shortage report with item numbers, ordered vs received quantities, shortage amounts, and recommended follow-up actions."
+            },
+            {
+              "id": "1773900011000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900011000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900012000"
+          },
+          "metadata": {
+            "name": "Generate Shortage Report"
+          },
+          "outputSpecification": " ",
+          "code": "GENERATE_SHORTAGE_REPORT"
+        },
+        {
+          "id": "1773900012000",
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "id": "1773900012000_1",
+              "name": "toList",
+              "type": "string",
+              "value": "procurement@example.com"
+            },
+            {
+              "id": "1773900012000_2",
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "1773900012000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "SHORT RECEIPT Discrepancy Detected"
+            },
+            {
+              "id": "1773900012000_4",
+              "name": "body",
+              "type": "string",
+              "value": "$output['1773900011000']"
+            },
+            {
+              "id": "1773900012000_5",
+              "name": "attachments",
+              "type": "string",
+              "value": ""
+            }
+          ],
+          "outcomes": {
+            "success": "end"
+          },
+          "metadata": {
+            "name": "Email Procurement - Shortage",
+            "type": "GENERIC"
+          },
+          "outputSpecification": " ",
+          "code": "EMAIL_PROCUREMENT_SHORTAGE"
+        },
+        {
+          "id": "end",
+          "type": "END",
+          "inputs": [],
+          "outcomes": {},
+          "metadata": {
+            "name": "End",
+            "description": "End of data pipeline"
+          },
+          "outputSpecification": " ",
+          "code": "END"
+        }
+      ],
+      "rootNode": "start",
+      "variables": [
+        {
+          "name": "TolerancePercent",
+          "type": "number",
+          "defaultValue": "5"
+        }
+      ],
+      "errorHandlers": [
+        {
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "name": "toList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        }
+      ]
+    },
+    "jsonSchemaName": "Workflow.spec",
+    "jsonSchemaVersion": "1",
+    "inputs": [],
+    "outputSpecification": " ",
+    "agentsValueMappings": [],
+    "humanApprovalFlag": false,
+    "triggers": [
+      {
+        "type": "REST",
+        "inputs": []
+      }
+    ],
+    "chatExpTPFileUploadEnabledFlag": false,
+    "chatExpThirdPartyDetails": [],
+    "policyIds": []
+  },
+  "dependencies": {
+    "boFunctionNodes": [
+      {
+        "ObjectProperties": {
+          "jsonSchemaName": "SupportedBusinessObject.objectProperties",
+          "jsonSchemaVersion": 1,
+          "tools": [
+            {
+              "bodyTemplate": "",
+              "description": "Get receiving receipt requests with optional query filter",
+              "id": 0,
+              "isNew": true,
+              "name": "getReceivingReceiptRequests",
+              "operationType": "GET",
+              "parameterDefinitions": [
+                {
+                  "dataType": "string",
+                  "description": "Query filter",
+                  "id": 1,
+                  "isToken": true,
+                  "name": "q"
+                }
+              ],
+              "resourcePath": "/fscmRestApi/resources/11.13.18.05/receivingReceiptRequests?q={q}",
+              "resourceType": "ADF_BC_FIXED_QUERY",
+              "sampleQueries": [],
+              "type": "BUS_OBJECT",
+              "useNativeAuthentication": true
+            }
+          ]
+        },
+        "ObjectCode": "RECEIVING_RECEIPT_REQUESTS",
+        "Family": "SCM",
+        "Product": "PURCHASING",
+        "ObjectSource": "ADF_BC",
+        "Category": null,
+        "RestResourcePath": "/fscmRestApi/resources/11.13.18.05/receivingReceiptRequests",
+        "RestResourceIdentifier": "identifier_not_known",
+        "RestSupportedOperations": "{\"allowedOperations\":{\"GET\":true,\"POST\":true,\"PATCH\":true,\"DELETE\":true}}",
+        "ParentSupptObjectId": null,
+        "MandatoryFlag": false,
+        "SeededFlag": false,
+        "ObjectDisplayName": "Receiving Receipt Requests",
+        "Name": "Receiving Receipt Requests",
+        "Description": "Receiving receipt requests REST resource for managing goods receipts",
+        "CreatedBy": "SCM_IMPL",
+        "CreationDate": "2026-03-28T00:00:00.000+00:00"
+      },
+      {
+        "ObjectProperties": {
+          "jsonSchemaName": "SupportedBusinessObject.objectProperties",
+          "jsonSchemaVersion": 1,
+          "tools": [
+            {
+              "bodyTemplate": "",
+              "description": "Get purchase orders with optional query filter",
+              "id": 0,
+              "isNew": true,
+              "name": "getPurchaseOrders",
+              "operationType": "GET",
+              "parameterDefinitions": [
+                {
+                  "dataType": "string",
+                  "description": "Query filter",
+                  "id": 1,
+                  "isToken": true,
+                  "name": "q"
+                }
+              ],
+              "resourcePath": "/fscmRestApi/resources/11.13.18.05/purchaseOrders?q={q}",
+              "resourceType": "ADF_BC_FIXED_QUERY",
+              "sampleQueries": [],
+              "type": "BUS_OBJECT",
+              "useNativeAuthentication": true
+            }
+          ]
+        },
+        "ObjectCode": "PURCHASE_ORDERS",
+        "Family": "SCM",
+        "Product": "PURCHASING",
+        "ObjectSource": "ADF_BC",
+        "Category": null,
+        "RestResourcePath": "/fscmRestApi/resources/11.13.18.05/purchaseOrders",
+        "RestResourceIdentifier": "identifier_not_known",
+        "RestSupportedOperations": "{\"allowedOperations\":{\"GET\":true,\"POST\":true,\"PATCH\":true,\"DELETE\":true}}",
+        "ParentSupptObjectId": null,
+        "MandatoryFlag": false,
+        "SeededFlag": false,
+        "ObjectDisplayName": "Purchase Orders",
+        "Name": "Purchase Orders",
+        "Description": "Purchase orders REST resource for procurement management",
+        "CreatedBy": "SCM_IMPL",
+        "CreationDate": "2026-03-28T00:00:00.000+00:00"
+      }
+    ],
+    "agentNodes": [],
+    "workflowNodes": [],
+    "documentProcessorNodes": [],
+    "ragDocumentToolNodes": [],
+    "toolNodes": [],
+    "externalRestNodes": []
+  },
+  "WorkflowCode": "RECEIVING_DISCREPANCY_HANDLER",
+  "Name": "Receiving Discrepancy Handler",
+  "Description": "Compares receiving receipts against purchase orders to detect over-receipts and shortages beyond a configurable tolerance, then routes discrepancy reports to procurement via email.",
+  "Family": "SCM",
+  "Product": "INVENTORY_MANAGEMENT",
+  "HiddenFlag": false,
+  "UseCaseId": "NA",
+  "SourceWorkflowId": null,
+  "AccessModifier": "public",
+  "StartQuestionOne": null,
+  "StartQuestionTwo": null,
+  "StartQuestionThree": null,
+  "FollowUpPromptEnabledFlag": false,
+  "FollowUpPrompt": "Based on the following conversion: $param.system_context.chat_history generate $param.system_context.number_of_follow_up_questions\nfollow up questions only while strictly adhering to the JSON Schema format mentioned below. Remove the ```json markdown from the output.\nHere is the JSON Schema format the output should adhere to:\n[{\"question\": \"\"}, {\"question\": \"\"}, {\"question\": \"\"}",
+  "Architecture": "data_pipeline",
+  "MaximumInteractions": null,
+  "StartAgentId": null,
+  "agents": [],
+  "agentMappings": [],
+  "partnerMetadata": {
+    "Description": "Receiving Discrepancy Handler - Compares receipts to POs and flags quantity discrepancies",
+    "Name": "Mitch Kunar"
+  }
+}

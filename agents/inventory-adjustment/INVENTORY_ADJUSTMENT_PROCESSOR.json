@@ -1,0 +1,569 @@
+{
+  "Specification": {
+    "dataPipeline": {
+      "pipelineNodes": [
+        {
+          "metadata": {
+            "description": "Start of data pipeline",
+            "name": "Start"
+          },
+          "outcomes": {
+            "success": "1773910001000"
+          },
+          "code": "START",
+          "id": "start",
+          "inputs": [],
+          "type": "START"
+        },
+        {
+          "metadata": {
+            "description": "End of data pipeline",
+            "name": "End"
+          },
+          "outcomes": {},
+          "code": "END",
+          "id": "end",
+          "inputs": [],
+          "type": "END"
+        },
+        {
+          "metadata": {
+            "name": "Extract Adjustment Details"
+          },
+          "outcomes": {
+            "success": "1773910002000"
+          },
+          "code": "EXTRACT_ADJUSTMENT_DETAILS",
+          "id": "1773910001000",
+          "inputs": [
+            {
+              "id": "1773910001000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Extract the inventory adjustment details from the user input.\n\nInput: {{$context.$system.$inputMessage}}\n\nExtract:\n- ItemNumber: the item number or identifier\n- OrganizationCode: the organization or warehouse code\n- Quantity: the adjustment quantity (positive number)\n- AdjustmentType: RECEIPT (adding stock) or ISSUE (removing stock)\n- Reason: the reason for the adjustment\n\nReturn JSON matching the output specification."
+            }
+          ],
+          "outputSpecification": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"ItemNumber\": {\n      \"type\": \"string\"\n    },\n    \"OrganizationCode\": {\n      \"type\": \"string\"\n    },\n    \"Quantity\": {\n      \"type\": \"number\"\n    },\n    \"AdjustmentType\": {\n      \"type\": \"string\"\n    },\n    \"Reason\": {\n      \"type\": \"string\"\n    }\n  }\n}",
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Build Onhand Query",
+            "returnType": "object",
+            "sourceCode": "let extracted = $context.$nodes.EXTRACT_ADJUSTMENT_DETAILS.$output; let itemNum = extracted.ItemNumber; let orgCode = extracted.OrganizationCode; let q = \"ItemNumber='\" + itemNum + \"';OrganizationCode='\" + orgCode + \"'\"; let result = {}; result.queryString = q; result.itemNumber = itemNum; result.organizationCode = orgCode; result.quantity = extracted.Quantity; result.adjustmentType = extracted.AdjustmentType; result.reason = extracted.Reason; return result;"
+          },
+          "outcomes": {
+            "success": "1773910003000"
+          },
+          "code": "BUILD_ONHAND_QUERY",
+          "id": "1773910002000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "businessObjectCode": "ORA_SCM_INV_ONHANDBALANCES",
+            "functionName": "getall_inventoryOnhandBalances",
+            "name": "Lookup Onhand Balances"
+          },
+          "outcomes": {
+            "success": "1773910004000"
+          },
+          "code": "LOOKUP_ONHAND_BALANCES",
+          "id": "1773910003000",
+          "inputs": [
+            {
+              "id": "1773910003000_1",
+              "name": "q",
+              "type": "string",
+              "value": "{{$context.$nodes.BUILD_ONHAND_QUERY.$output.result.queryString}}"
+            }
+          ],
+          "outputSpecification": "{}",
+          "type": "BO_FUNCTION"
+        },
+        {
+          "metadata": {
+            "name": "Validate Adjustment",
+            "returnType": "object",
+            "sourceCode": "let output = $context.$nodes.LOOKUP_ONHAND_BALANCES.$output; let items = output && output.items ? output.items : []; let extracted = $context.$nodes.EXTRACT_ADJUSTMENT_DETAILS.$output; let qty = extracted.Quantity; let adjType = extracted.AdjustmentType; let result = {}; if (items.length === 0) { result.status = \"INVALID\"; result.issue = \"Item not found in the specified organization. Verify item number and organization code.\"; result.estimatedValue = 0; return result; } let currentOnhand = 0; for (let i = 0; i < items.length; i++) { currentOnhand = currentOnhand + (items[i].PrimaryQuantity ? items[i].PrimaryQuantity : 0); } if (qty > currentOnhand * 10) { result.status = \"INVALID\"; result.issue = \"Adjustment quantity (\" + qty + \") exceeds 10x current on-hand (\" + currentOnhand + \"). This appears unreasonable.\"; result.estimatedValue = 0; return result; } let unitCost = 50; let estimatedValue = qty * unitCost; result.status = \"VALID\"; result.issue = null; result.currentOnhand = currentOnhand; result.adjustmentQuantity = qty; result.adjustmentType = adjType; result.estimatedValue = estimatedValue; result.uom = items[0].PrimaryUOMCode ? items[0].PrimaryUOMCode : \"EA\"; return result;"
+          },
+          "outcomes": {
+            "success": "1773910005000"
+          },
+          "code": "VALIDATE_ADJUSTMENT",
+          "id": "1773910004000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "name": "Validation Check"
+          },
+          "outcomes": {
+            "VALID": "1773910006000",
+            "INVALID": "1773910007000"
+          },
+          "code": "VALIDATION_CHECK",
+          "convergenceTargetId": "end",
+          "id": "1773910005000",
+          "inputs": [
+            {
+              "id": "1773910005000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "{{$context.$nodes.VALIDATE_ADJUSTMENT.$output.result.status}}"
+            }
+          ],
+          "type": "SWITCH"
+        },
+        {
+          "metadata": {
+            "name": "Classify Value"
+          },
+          "outcomes": {
+            "success": "1773910008000"
+          },
+          "code": "CLASSIFY_VALUE",
+          "id": "1773910006000",
+          "inputs": [
+            {
+              "id": "1773910006000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Classify the estimated value of this inventory adjustment.\n\nValidation Data: {{$context.$nodes.VALIDATE_ADJUSTMENT.$output.result}}\n\nClassification Rules:\n- LOW: estimated value < $1,000\n- MEDIUM: estimated value >= $1,000 and <= $10,000\n- HIGH: estimated value > $10,000\n\nReturn JSON with ValueClassification set to LOW, MEDIUM, or HIGH."
+            }
+          ],
+          "outputSpecification": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"ValueClassification\": {\n      \"type\": \"string\"\n    }\n  }\n}",
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Return Validation Error"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "RETURN_VALIDATION_ERROR",
+          "id": "1773910007000",
+          "inputs": [
+            {
+              "id": "1773910007000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "The inventory adjustment request failed validation.\n\nValidation Result: {{$context.$nodes.VALIDATE_ADJUSTMENT.$output.result}}\nOriginal Request: {{$context.$nodes.EXTRACT_ADJUSTMENT_DETAILS.$output}}\n\nExplain the specific issue to the user clearly and suggest how to correct the request."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Route by Value"
+          },
+          "outcomes": {
+            "LOW": "1773910009000",
+            "MEDIUM": "1773910011000",
+            "HIGH": "1773910013000"
+          },
+          "code": "ROUTE_BY_VALUE",
+          "convergenceTargetId": "end",
+          "id": "1773910008000",
+          "inputs": [
+            {
+              "id": "1773910008000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "{{$context.$nodes.CLASSIFY_VALUE.$output.ValueClassification}}"
+            }
+          ],
+          "type": "SWITCH"
+        },
+        {
+          "metadata": {
+            "name": "Generate Low Value Summary"
+          },
+          "outcomes": {
+            "success": "1773910010000"
+          },
+          "code": "GENERATE_LOW_VALUE_SUMMARY",
+          "id": "1773910009000",
+          "inputs": [
+            {
+              "id": "1773910009000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a brief inventory adjustment summary for the warehouse clerk.\n\nAdjustment Details: {{$context.$nodes.EXTRACT_ADJUSTMENT_DETAILS.$output}}\nValidation: {{$context.$nodes.VALIDATE_ADJUSTMENT.$output.result}}\n\nInclude: item, organization, quantity, type, reason, estimated value. Keep it concise."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Email Warehouse Clerk",
+            "type": "GENERIC"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "EMAIL_WAREHOUSE_CLERK",
+          "id": "1773910010000",
+          "inputs": [
+            {
+              "id": "1773910010000_1",
+              "name": "toList",
+              "type": "string"
+            },
+            {
+              "id": "1773910010000_2",
+              "name": "ccList",
+              "type": "string"
+            },
+            {
+              "id": "1773910010000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "Low Value Inventory Adjustment Processed"
+            },
+            {
+              "id": "1773910010000_4",
+              "name": "body",
+              "type": "string",
+              "value": "{{$context.$nodes.GENERATE_LOW_VALUE_SUMMARY.$output}}"
+            },
+            {
+              "id": "1773910010000_5",
+              "name": "attachments",
+              "type": "object"
+            }
+          ],
+          "type": "EMAIL"
+        },
+        {
+          "metadata": {
+            "name": "Generate Medium Value Justification"
+          },
+          "outcomes": {
+            "success": "1773910012000"
+          },
+          "code": "GENERATE_MEDIUM_VALUE_JUSTIFICATION",
+          "id": "1773910011000",
+          "inputs": [
+            {
+              "id": "1773910011000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a detailed inventory adjustment justification for the inventory supervisor.\n\nAdjustment Details: {{$context.$nodes.EXTRACT_ADJUSTMENT_DETAILS.$output}}\nValidation: {{$context.$nodes.VALIDATE_ADJUSTMENT.$output.result}}\n\nInclude: item details, current on-hand, adjustment quantity and type, reason, estimated value, impact on inventory levels. Provide justification for the adjustment."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Email Inventory Supervisor",
+            "type": "GENERIC"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "EMAIL_INVENTORY_SUPERVISOR",
+          "id": "1773910012000",
+          "inputs": [
+            {
+              "id": "1773910012000_1",
+              "name": "toList",
+              "type": "string"
+            },
+            {
+              "id": "1773910012000_2",
+              "name": "ccList",
+              "type": "string"
+            },
+            {
+              "id": "1773910012000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "Medium Value Inventory Adjustment — Review Required"
+            },
+            {
+              "id": "1773910012000_4",
+              "name": "body",
+              "type": "string",
+              "value": "{{$context.$nodes.GENERATE_MEDIUM_VALUE_JUSTIFICATION.$output}}"
+            },
+            {
+              "id": "1773910012000_5",
+              "name": "attachments",
+              "type": "object"
+            }
+          ],
+          "type": "EMAIL"
+        },
+        {
+          "metadata": {
+            "name": "Generate High Value Report"
+          },
+          "outcomes": {
+            "success": "1773910014000"
+          },
+          "code": "GENERATE_HIGH_VALUE_REPORT",
+          "id": "1773910013000",
+          "inputs": [
+            {
+              "id": "1773910013000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate a comprehensive inventory adjustment report for finance review.\n\nAdjustment Details: {{$context.$nodes.EXTRACT_ADJUSTMENT_DETAILS.$output}}\nValidation: {{$context.$nodes.VALIDATE_ADJUSTMENT.$output.result}}\n\nThis is a HIGH VALUE adjustment (>$10,000) requiring management approval.\n\nInclude: full item details, current inventory position, adjustment quantity and type, reason, estimated financial impact, risk assessment, and recommendation."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Finance Approval"
+          },
+          "outcomes": {
+            "success": "1773910015000"
+          },
+          "code": "FINANCE_APPROVAL",
+          "id": "1773910014000",
+          "inputs": [
+            {
+              "value": {
+                "messageTemplate": {
+                  "message": "HIGH VALUE inventory adjustment requires approval. Estimated value exceeds $10,000. Review the adjustment report and approve or reject."
+                },
+                "maxIterationsExceededTemplate": {
+                  "message": "Maximum review iterations reached. Escalating to CFO."
+                },
+                "requestChangeMessage": "Please review the high value inventory adjustment and approve or reject."
+              },
+              "name": "chatChannelInput",
+              "type": "object"
+            }
+          ],
+          "type": "HUMAN"
+        },
+        {
+          "metadata": {
+            "name": "Check Finance Approval",
+            "returnType": "string",
+            "sourceCode": "let action = $context.$nodes.FINANCE_APPROVAL.$actionPerformed; return action ? action : \"REJECT\";"
+          },
+          "outcomes": {
+            "success": "1773910016000"
+          },
+          "code": "CHECK_FINANCE_APPROVAL",
+          "id": "1773910015000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "name": "Finance Decision"
+          },
+          "outcomes": {
+            "APPROVE": "1773910017000",
+            "REJECT": "1773910018000"
+          },
+          "code": "FINANCE_DECISION",
+          "convergenceTargetId": "end",
+          "id": "1773910016000",
+          "inputs": [
+            {
+              "id": "1773910016000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "{{$context.$nodes.CHECK_FINANCE_APPROVAL.$output.result}}"
+            }
+          ],
+          "type": "SWITCH"
+        },
+        {
+          "metadata": {
+            "name": "Email Finance Team",
+            "type": "GENERIC"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "EMAIL_FINANCE_TEAM",
+          "id": "1773910017000",
+          "inputs": [
+            {
+              "id": "1773910017000_1",
+              "name": "toList",
+              "type": "string"
+            },
+            {
+              "id": "1773910017000_2",
+              "name": "ccList",
+              "type": "string"
+            },
+            {
+              "id": "1773910017000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "APPROVED: High Value Inventory Adjustment"
+            },
+            {
+              "id": "1773910017000_4",
+              "name": "body",
+              "type": "string",
+              "value": "The high value inventory adjustment has been approved.\n\nReport: {{$context.$nodes.GENERATE_HIGH_VALUE_REPORT.$output}}"
+            },
+            {
+              "id": "1773910017000_5",
+              "name": "attachments",
+              "type": "object"
+            }
+          ],
+          "type": "EMAIL"
+        },
+        {
+          "metadata": {
+            "name": "Return Rejected"
+          },
+          "outcomes": {},
+          "code": "RETURN_REJECTED",
+          "convergenceTargetId": "end",
+          "id": "1773910018000",
+          "inputs": [
+            {
+              "id": "1773910018000_1",
+              "name": "returnValue",
+              "type": "string",
+              "value": "REJECTED"
+            }
+          ],
+          "type": "RETURN"
+        }
+      ],
+      "rootNode": "start",
+      "variables": [],
+      "errorHandlers": [
+        {
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "name": "toList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        }
+      ]
+    },
+    "jsonSchemaName": "Workflow.spec",
+    "jsonSchemaVersion": "1",
+    "inputs": [],
+    "outputSpecification": " ",
+    "agentsValueMappings": [],
+    "humanApprovalFlag": true,
+    "triggers": [
+      {
+        "type": "REST",
+        "inputs": []
+      }
+    ],
+    "chatExpTPFileUploadEnabledFlag": false,
+    "chatExpThirdPartyDetails": [],
+    "policyIds": []
+  },
+  "dependencies": {
+    "boFunctionNodes": [
+      {
+        "ObjectProperties": {
+          "jsonSchemaName": "SupportedBusinessObject.objectProperties",
+          "jsonSchemaVersion": 1,
+          "tools": [
+            {
+              "bodyTemplate": "",
+              "description": "Get inventory on-hand balances for current stock levels",
+              "id": 0,
+              "isNew": true,
+              "name": "getall_inventoryOnhandBalances",
+              "operationType": "GET",
+              "parameterDefinitions": [
+                {
+                  "dataType": "string",
+                  "description": "Query filter",
+                  "id": 1,
+                  "isToken": true,
+                  "name": "q"
+                }
+              ],
+              "resourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryOnhandBalances?q={q}",
+              "resourceType": "ADF_BC_FIXED_QUERY",
+              "sampleQueries": [],
+              "type": "BUS_OBJECT",
+              "useNativeAuthentication": true
+            }
+          ]
+        },
+        "ObjectCode": "ORA_SCM_INV_ONHANDBALANCES",
+        "Family": "SCM",
+        "Product": "INVENTORY_MANAGEMENT",
+        "ObjectSource": "ADF_BC",
+        "Category": null,
+        "RestResourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryOnhandBalances",
+        "RestResourceIdentifier": "identifier_not_known",
+        "RestSupportedOperations": "{\"allowedOperations\":{\"GET\":true,\"POST\":true,\"PATCH\":true,\"DELETE\":true}}",
+        "ParentSupptObjectId": null,
+        "MandatoryFlag": false,
+        "SeededFlag": false,
+        "ObjectDisplayName": "Inventory Onhand Balances",
+        "Name": "Inventory Onhand Balances",
+        "Description": "Inventory on-hand balance details including item, organization, subinventory, quantities, and consigned inventory.",
+        "CreatedBy": "SCM_IMPL",
+        "CreationDate": "2026-03-28T00:00:00.000+00:00"
+      }
+    ],
+    "agentNodes": [],
+    "workflowNodes": [],
+    "documentProcessorNodes": [],
+    "ragDocumentToolNodes": [],
+    "toolNodes": [],
+    "externalRestNodes": []
+  },
+  "WorkflowCode": "INVENTORY_ADJUSTMENT_PROCESSOR",
+  "Name": "Example Inventory Adjustment Processor",
+  "Description": "Workflow agent that processes inventory adjustments (receipts/issues), validates against current on-hand balances, classifies by value tier (LOW/MEDIUM/HIGH), and routes to appropriate approval chains including human approval for high-value adjustments.",
+  "Family": "SCM",
+  "Product": "INVENTORY_MANAGEMENT",
+  "HiddenFlag": false,
+  "UseCaseId": "NA",
+  "SourceWorkflowId": null,
+  "AccessModifier": "public",
+  "StartQuestionOne": null,
+  "StartQuestionTwo": null,
+  "StartQuestionThree": null,
+  "FollowUpPromptEnabledFlag": false,
+  "FollowUpPrompt": "Based on the following conversion: $param.system_context.chat_history generate $param.system_context.number_of_follow_up_questions\nfollow up questions only while strictly adhering to the JSON Schema format mentioned below. Remove the ```json markdown from the output.\nHere is the JSON Schema format the output should adhere to:\n[{\"question\": \"\"}, {\"question\": \"\"}, {\"question\": \"\"}",
+  "Architecture": "data_pipeline",
+  "MaximumInteractions": null,
+  "StartAgentId": null,
+  "agents": [],
+  "agentMappings": [],
+  "partnerMetadata": {
+    "Description": "Example Inventory Adjustment Processor",
+    "Name": "Mitch Kunar"
+  }
+}

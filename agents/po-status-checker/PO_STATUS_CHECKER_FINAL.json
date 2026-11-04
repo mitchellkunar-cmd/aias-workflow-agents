@@ -1,0 +1,340 @@
+{
+  "Specification": {
+    "dataPipeline": {
+      "pipelineNodes": [
+        {
+          "metadata": {
+            "description": "Start of data pipeline",
+            "name": "Start"
+          },
+          "outcomes": {
+            "success": "1773800001000"
+          },
+          "code": "START",
+          "id": "start",
+          "inputs": [],
+          "type": "START"
+        },
+        {
+          "metadata": {
+            "description": "End of data pipeline",
+            "name": "End"
+          },
+          "outcomes": {},
+          "code": "END",
+          "id": "end",
+          "inputs": [],
+          "type": "END"
+        },
+        {
+          "metadata": {
+            "name": "Extract PO Number"
+          },
+          "outcomes": {
+            "success": "1773800002000"
+          },
+          "code": "EXTRACT_PO_NUMBER",
+          "id": "1773800001000",
+          "inputs": [
+            {
+              "id": "1773800001000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Extract the purchase order number from the user input. Input: {{$context.$system.$inputMessage}}. Return JSON matching the output specification. If no PO number is found, return PONumber as null."
+            }
+          ],
+          "outputSpecification": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"PONumber\": {\n      \"type\": \"string\"\n    }\n  }\n}",
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Build PO Query",
+            "returnType": "object",
+            "sourceCode": "let po = $context.$nodes.EXTRACT_PO_NUMBER.$output.PONumber; let result = {}; result.queryString = po ? \"OrderNumber='\" + po + \"'\" : null; result.hasPO = po ? true : false; return result;"
+          },
+          "outcomes": {
+            "success": "1773800003000"
+          },
+          "code": "BUILD_PO_QUERY",
+          "id": "1773800002000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "businessObjectCode": "ORA_PRC_PURCHASING_POSTATUSLOOKUP",
+            "functionName": "getall_purchaseOrders_status",
+            "name": "Lookup Purchase Order"
+          },
+          "outcomes": {
+            "success": "1773800004000"
+          },
+          "code": "LOOKUP_PURCHASE_ORDER",
+          "id": "1773800003000",
+          "inputs": [
+            {
+              "id": "1773800003000_1",
+              "name": "q",
+              "type": "string",
+              "value": "{{$context.$nodes.BUILD_PO_QUERY.$output.result.queryString}}"
+            }
+          ],
+          "outputSpecification": "{}",
+          "type": "BO_FUNCTION"
+        },
+        {
+          "metadata": {
+            "name": "Check PO Result",
+            "returnType": "string",
+            "sourceCode": "let output = $context.$nodes.LOOKUP_PURCHASE_ORDER.$output; let items = output ? output.items : null; let hasItems = items ? \"FOUND\" : \"NOT_FOUND\"; return hasItems;"
+          },
+          "outcomes": {
+            "success": "1773800005000"
+          },
+          "code": "CHECK_PO_RESULT",
+          "id": "1773800004000",
+          "inputs": [],
+          "outputSpecification": "{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"result\": {\n      \"type\": \"object\"\n    },\n    \"timeout\": {\n      \"type\": \"boolean\"\n    },\n    \"error\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"output\",\n    \"timeout\",\n    \"error\"\n  ]\n}",
+          "type": "CODE"
+        },
+        {
+          "metadata": {
+            "name": "PO Found Check"
+          },
+          "outcomes": {
+            "FOUND": "1773800006000",
+            "NOT_FOUND": "1773800007000"
+          },
+          "code": "PO_FOUND_CHECK",
+          "convergenceTargetId": "end",
+          "id": "1773800005000",
+          "inputs": [
+            {
+              "id": "1773800005000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "{{$context.$nodes.CHECK_PO_RESULT.$output.result}}"
+            }
+          ],
+          "type": "SWITCH"
+        },
+        {
+          "metadata": {
+            "name": "Summarize PO Status"
+          },
+          "outcomes": {
+            "success": "end"
+          },
+          "code": "SUMMARIZE_PO_STATUS",
+          "id": "1773800006000",
+          "inputs": [
+            {
+              "id": "1773800006000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Summarize the purchase order status for the user. PO Data: {{$context.$nodes.LOOKUP_PURCHASE_ORDER.$output}}. Present the key details: order number, status, supplier, ordered amount, currency. Be concise and clear."
+            }
+          ],
+          "type": "LLM"
+        },
+        {
+          "metadata": {
+            "name": "Return No PO"
+          },
+          "outcomes": {},
+          "code": "RETURN_NO_PO",
+          "convergenceTargetId": "end",
+          "id": "1773800007000",
+          "inputs": [
+            {
+              "id": "1773800007000_1",
+              "name": "returnValue",
+              "type": "string",
+              "value": "NO_PO_FOUND"
+            }
+          ],
+          "type": "RETURN"
+        }
+      ],
+      "rootNode": "start",
+      "variables": [],
+      "errorHandlers": [
+        {
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "name": "toList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        }
+      ]
+    },
+    "jsonSchemaName": "Workflow.spec",
+    "jsonSchemaVersion": "1",
+    "inputs": [],
+    "outputSpecification": " ",
+    "agentsValueMappings": [],
+    "humanApprovalFlag": false,
+    "triggers": [
+      {
+        "type": "REST",
+        "inputs": []
+      }
+    ],
+    "chatExpTPFileUploadEnabledFlag": false,
+    "chatExpThirdPartyDetails": [],
+    "policyIds": []
+  },
+  "dependencies": {
+    "boFunctionNodes": [
+      {
+        "ObjectProperties": {
+          "jsonSchemaName": "SupportedBusinessObject.objectProperties",
+          "jsonSchemaVersion": 1,
+          "tools": [
+            {
+              "bodyTemplate": "",
+              "description": "Get purchase orders with status details",
+              "id": 0,
+              "isNew": true,
+              "name": "getall_purchaseOrders_status",
+              "operationType": "GET",
+              "parameterDefinitions": [
+                {
+                  "dataType": "string",
+                  "description": "Query filter to search purchase orders by OrderNumber",
+                  "id": 1,
+                  "isToken": true,
+                  "name": "q"
+                },
+                {
+                  "dataType": "string",
+                  "description": "Number that uniquely identifies the purchase order in the sold-to legal entity.",
+                  "id": 2,
+                  "isToken": false,
+                  "name": "OrderNumber"
+                },
+                {
+                  "dataType": "integer",
+                  "description": "Value that uniquely identifies the purchase order.",
+                  "id": 3,
+                  "isToken": false,
+                  "name": "POHeaderId"
+                },
+                {
+                  "dataType": "string",
+                  "description": "Status of the purchase order.",
+                  "id": 4,
+                  "isToken": false,
+                  "name": "Status"
+                },
+                {
+                  "dataType": "string",
+                  "description": "Name of the supplier on the purchase order.",
+                  "id": 5,
+                  "isToken": false,
+                  "name": "Supplier"
+                },
+                {
+                  "dataType": "number",
+                  "description": "Total ordered amount on the purchase order.",
+                  "id": 6,
+                  "isToken": false,
+                  "name": "OrderedAmount"
+                },
+                {
+                  "dataType": "string",
+                  "description": "Currency code of the purchase order.",
+                  "id": 7,
+                  "isToken": false,
+                  "name": "CurrencyCode"
+                },
+                {
+                  "dataType": "string",
+                  "description": "Description of the purchase order.",
+                  "id": 8,
+                  "isToken": false,
+                  "name": "Description"
+                }
+              ],
+              "resourcePath": "/fscmRestApi/resources/11.13.18.05/purchaseOrders?q={q}&fields=POHeaderId,OrderNumber,Status,Supplier,OrderedAmount,CurrencyCode,Description",
+              "resourceType": "ADF_BC_FIXED_QUERY",
+              "sampleQueries": [
+                {
+                  "description": "Look up a purchase order by number to check its current status, supplier, and amount",
+                  "id": 1,
+                  "stringValue": "{\"OrderNumber\":\"US165248\",\"POHeaderId\":300100654845229,\"Status\":\"Open\",\"Supplier\":\"Amazon\",\"OrderedAmount\":250.00,\"CurrencyCode\":\"USD\",\"Description\":\"IT Equipment\"}"
+                }
+              ],
+              "type": "BUS_OBJECT",
+              "useNativeAuthentication": true
+            }
+          ]
+        },
+        "ObjectCode": "ORA_PRC_PURCHASING_POSTATUSLOOKUP",
+        "Family": "PRC",
+        "Product": "PURCHASING",
+        "ObjectSource": "ADF_BC",
+        "Category": null,
+        "RestResourcePath": "/fscmRestApi/resources/11.13.18.05/purchaseOrders",
+        "RestResourceIdentifier": "identifier_not_known",
+        "RestSupportedOperations": "{\"allowedOperations\": {\"GET\": true, \"POST\": true, \"PATCH\": true, \"DELETE\": true}}",
+        "ParentSupptObjectId": null,
+        "MandatoryFlag": false,
+        "SeededFlag": false,
+        "ObjectDisplayName": "PO Status Lookup",
+        "Name": "PO Status Lookup",
+        "Description": "Look up purchase order by OrderNumber and return status, supplier, amount, and currency details.",
+        "CreatedBy": "SCM_IMPL",
+        "CreationDate": "2026-03-17T00:00:00.000+00:00"
+      }
+    ],
+    "agentNodes": [],
+    "workflowNodes": [],
+    "documentProcessorNodes": [],
+    "ragDocumentToolNodes": [],
+    "toolNodes": [],
+    "externalRestNodes": []
+  },
+  "WorkflowCode": "PO_STATUS_CHECKER_FINAL",
+  "Name": "Example PO Status Checker",
+  "Description": "Looks up a purchase order by number and returns status, supplier, and amount details.",
+  "Family": "PRC",
+  "Product": "PURCHASING",
+  "HiddenFlag": false,
+  "UseCaseId": "NA",
+  "SourceWorkflowId": null,
+  "AccessModifier": "public",
+  "StartQuestionOne": null,
+  "StartQuestionTwo": null,
+  "StartQuestionThree": null,
+  "FollowUpPromptEnabledFlag": false,
+  "FollowUpPrompt": "Based on the following conversion: $param.system_context.chat_history generate $param.system_context.number_of_follow_up_questions\nfollow up questions only while strictly adhering to the JSON Schema format mentioned below. Remove the ```json markdown from the output.\nHere is the JSON Schema format the output should adhere to:\n[{\"question\": \"<put first question generated here>\"}, {\"question\": \"<put second question generated here>\"}, {\"question\": \"<put third question generated here>\"}",
+  "Architecture": "data_pipeline",
+  "MaximumInteractions": null,
+  "StartAgentId": null,
+  "agents": [],
+  "agentMappings": [],
+  "partnerMetadata": {
+    "Description": "Example PO Status Checker",
+    "Name": "Mitch Kunar"
+  }
+}

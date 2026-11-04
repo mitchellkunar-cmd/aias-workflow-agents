@@ -1,0 +1,111 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "type": "object",
+    "properties": {
+        "MatchStatus": {
+            "type": "string",
+            "description": "MATCHED, PARTIAL_MATCH, or MISMATCH"
+        },
+        "OverallConfidence": {
+            "type": "number",
+            "description": "0-100 confidence score for the match assessment"
+        },
+        "TotalVarianceAmount": {
+            "type": "number",
+            "description": "Total absolute variance across all lines"
+        },
+        "TotalVariancePercent": {
+            "type": "number",
+            "description": "Total variance as percentage of PO total"
+        },
+        "RecommendedAction": {
+            "type": "string",
+            "description": "AUTO_APPROVE, ROUTE_FOR_REVIEW, or HOLD_AND_ALERT"
+        },
+        "ReviewAssignee": {
+            "type": "string",
+            "description": "AP_MANAGER, BUYER, BOTH, or NONE"
+        },
+        "LineResults": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "InvoiceLineNumber": {
+                        "type": "number"
+                    },
+                    "ItemNumber": {
+                        "type": "string"
+                    },
+                    "Description": {
+                        "type": "string"
+                    },
+                    "QuantityMatch": {
+                        "type": "string",
+                        "description": "PASS, FAIL, or WARN"
+                    },
+                    "PriceMatch": {
+                        "type": "string",
+                        "description": "PASS, FAIL, or WARN"
+                    },
+                    "AmountMatch": {
+                        "type": "string",
+                        "description": "PASS, FAIL, or WARN"
+                    },
+                    "InvoiceQty": {
+                        "type": "number"
+                    },
+                    "POQty": {
+                        "type": "number"
+                    },
+                    "ReceiptQty": {
+                        "type": "number"
+                    },
+                    "InvoicePrice": {
+                        "type": "number"
+                    },
+                    "POPrice": {
+                        "type": "number"
+                    },
+                    "VarianceAmount": {
+                        "type": "number"
+                    },
+                    "VariancePercent": {
+                        "type": "number"
+                    },
+                    "RootCause": {
+                        "type": "string",
+                        "description": "NONE, OVER_SHIPMENT, UNDER_SHIPMENT, PRICE_CHANGE, PARTIAL_DELIVERY, UOM_MISMATCH, ITEM_NOT_ON_PO, QUANTITY_OVERBILLED, DUPLICATE_INVOICE"
+                    },
+                    "RootCauseDetail": {
+                        "type": "string",
+                        "description": "Human-readable explanation of the discrepancy"
+                    }
+                }
+            }
+        },
+        "Flags": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "FlagType": {
+                        "type": "string",
+                        "description": "DUPLICATE_SUSPECT, CURRENCY_MISMATCH, MISSING_RECEIPT_LINES, OVER_PO_TOTAL, etc."
+                    },
+                    "FlagDetail": {
+                        "type": "string"
+                    },
+                    "Severity": {
+                        "type": "string",
+                        "description": "LOW, MEDIUM, HIGH, CRITICAL"
+                    }
+                }
+            }
+        },
+        "Summary": {
+            "type": "string",
+            "description": "2-3 sentence natural language summary of the match result"
+        }
+    }
+}

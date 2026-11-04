@@ -1,0 +1,569 @@
+{
+  "Specification": {
+    "dataPipeline": {
+      "pipelineNodes": [
+        {
+          "id": "start",
+          "type": "START",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900001000"
+          },
+          "metadata": {
+            "name": "Start",
+            "description": "Start of data pipeline"
+          },
+          "outputSpecification": " ",
+          "code": "START"
+        },
+        {
+          "id": "1773900001000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900001000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "You are a supply chain planner. Extract the item number from the user request for cross-organization inventory analysis.\n\nUser request: $input.text\n\nReturn a JSON object with:\n- itemNumber: the item number to analyze across organizations"
+            },
+            {
+              "id": "1773900001000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900001000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900002000"
+          },
+          "metadata": {
+            "name": "Extract Item Number"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"itemNumber\":{\"type\":\"string\"}},\"required\":[\"itemNumber\"]}",
+          "code": "EXTRACT_ITEM_NUMBER"
+        },
+        {
+          "id": "1773900002000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900003000"
+          },
+          "metadata": {
+            "sourceCode": "var extracted = $context.$nodes.EXTRACT_ITEM_NUMBER.$output; var query = \"ItemNumber='\" + extracted.itemNumber + \"'\"; return { query: query, itemNumber: extracted.itemNumber };",
+            "name": "Build Query",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "BUILD_QUERY"
+        },
+        {
+          "id": "1773900003000",
+          "type": "BO_FUNCTION",
+          "inputs": [
+            {
+              "id": "1773900003000_1",
+              "name": "q",
+              "type": "string",
+              "value": "$output['1773900002000'].result.query"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900004000"
+          },
+          "metadata": {
+            "businessObjectCode": "INVENTORY_ONHAND_BALANCES",
+            "toolName": "getInventoryOnhandBalances",
+            "operationType": "GET",
+            "name": "Lookup Inventory All Orgs"
+          },
+          "outputSpecification": "{}",
+          "code": "LOOKUP_INVENTORY_ALL_ORGS"
+        },
+        {
+          "id": "1773900004000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900005000"
+          },
+          "metadata": {
+            "sourceCode": "var items = ($context.$nodes.LOOKUP_INVENTORY_ALL_ORGS.$output && $context.$nodes.LOOKUP_INVENTORY_ALL_ORGS.$output.items) || []; var minStock = input.variables.MinStockLevel || 100; var maxStock = input.variables.MaxStockLevel || 1000; var orgs = []; var excessOrgs = []; var shortageOrgs = []; var criticalShortage = false; var minorImbalance = false; for (var i = 0; i < items.length; i++) { var item = items[i]; var qty = item.PrimaryQuantity || 0; var orgRecord = { organizationCode: item.OrganizationCode, subinventory: item.SubinventoryCode, quantity: qty, uom: item.PrimaryUOMCode, itemNumber: item.ItemNumber }; if (qty > maxStock) { orgRecord.status = 'EXCESS'; orgRecord.excessQty = qty - maxStock; excessOrgs.push(orgRecord); minorImbalance = true; } else if (qty < minStock) { orgRecord.status = 'SHORTAGE'; orgRecord.shortageQty = minStock - qty; shortageOrgs.push(orgRecord); if (qty < minStock * 0.25) criticalShortage = true; else minorImbalance = true; } else { orgRecord.status = 'BALANCED'; } orgs.push(orgRecord); } var classification = 'BALANCED'; if (criticalShortage) classification = 'CRITICAL_SHORTAGE'; else if (minorImbalance) classification = 'MINOR_IMBALANCE'; return { orgs: orgs, excessOrgs: excessOrgs, shortageOrgs: shortageOrgs, classification: classification, minStock: minStock, maxStock: maxStock };",
+            "name": "Identify Excess vs Shortage",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "IDENTIFY_EXCESS_VS_SHORTAGE"
+        },
+        {
+          "id": "1773900005000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900005000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "You are a supply chain analyst. Confirm the classification of inventory balance across organizations.\n\nAnalysis results: $output['1773900004000'].result\n\nClassification: $output['1773900004000'].result.classification\n\nReturn the classification as one of: BALANCED, MINOR_IMBALANCE, CRITICAL_SHORTAGE"
+            },
+            {
+              "id": "1773900005000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900005000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900006000"
+          },
+          "metadata": {
+            "name": "Classify Imbalance"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"classification\":{\"type\":\"string\"}},\"required\":[\"classification\"]}",
+          "code": "CLASSIFY_IMBALANCE"
+        },
+        {
+          "id": "1773900006000",
+          "type": "SWITCH",
+          "inputs": [
+            {
+              "id": "1773900006000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "$output['1773900004000'].result.classification"
+            }
+          ],
+          "outcomes": {
+            "BALANCED": "1773900007000",
+            "MINOR_IMBALANCE": "1773900008000",
+            "CRITICAL_SHORTAGE": "1773900010000"
+          },
+          "metadata": {
+            "name": "Route by Imbalance Type"
+          },
+          "outputSpecification": " ",
+          "convergenceTargetId": "end",
+          "code": "ROUTE_BY_IMBALANCE_TYPE"
+        },
+        {
+          "id": "1773900007000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900007000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Inventory is balanced across all organizations for the requested item. Summarize the current stock levels.\n\nOrganization stock levels: $output['1773900004000'].result.orgs\nMin stock threshold: $output['1773900004000'].result.minStock\nMax stock threshold: $output['1773900004000'].result.maxStock\n\nProvide a concise summary confirming balanced inventory."
+            },
+            {
+              "id": "1773900007000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900007000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "end"
+          },
+          "metadata": {
+            "name": "Summarize Balance"
+          },
+          "outputSpecification": " ",
+          "code": "SUMMARIZE_BALANCE"
+        },
+        {
+          "id": "1773900008000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900008000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "Generate inter-organization transfer recommendations to balance inventory.\n\nExcess organizations: $output['1773900004000'].result.excessOrgs\nShortage organizations: $output['1773900004000'].result.shortageOrgs\nAll organizations: $output['1773900004000'].result.orgs\n\nFor each recommended transfer include:\n- Source organization and current quantity\n- Destination organization and current quantity\n- Transfer quantity\n- Priority (LOW/MEDIUM)\n\nFormat as a professional transfer recommendation report."
+            },
+            {
+              "id": "1773900008000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900008000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900009000"
+          },
+          "metadata": {
+            "name": "Generate Transfer Recommendations"
+          },
+          "outputSpecification": " ",
+          "code": "GENERATE_TRANSFER_RECOMMENDATIONS"
+        },
+        {
+          "id": "1773900009000",
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "id": "1773900009000_1",
+              "name": "toList",
+              "type": "string",
+              "value": "planner@example.com"
+            },
+            {
+              "id": "1773900009000_2",
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "1773900009000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "Inter-Org Transfer Recommendations - Minor Imbalance"
+            },
+            {
+              "id": "1773900009000_4",
+              "name": "body",
+              "type": "string",
+              "value": "$output['1773900008000']"
+            },
+            {
+              "id": "1773900009000_5",
+              "name": "attachments",
+              "type": "string",
+              "value": ""
+            }
+          ],
+          "outcomes": {
+            "success": "end"
+          },
+          "metadata": {
+            "name": "Email Planner",
+            "type": "GENERIC"
+          },
+          "outputSpecification": " ",
+          "code": "EMAIL_PLANNER"
+        },
+        {
+          "id": "1773900010000",
+          "type": "LLM",
+          "inputs": [
+            {
+              "id": "1773900010000_1",
+              "name": "prompt",
+              "type": "string",
+              "value": "CRITICAL SHORTAGE detected. Generate an urgent inter-organization transfer plan.\n\nExcess organizations: $output['1773900004000'].result.excessOrgs\nShortage organizations: $output['1773900004000'].result.shortageOrgs\nAll organizations: $output['1773900004000'].result.orgs\n\nFor each urgent transfer include:\n- Source organization with excess stock\n- Destination organization with critical shortage\n- Recommended transfer quantity\n- Priority: URGENT\n- Estimated impact if not transferred\n\nFormat as an urgent action plan requiring immediate approval."
+            },
+            {
+              "id": "1773900010000_2",
+              "name": "modelName",
+              "type": "string",
+              "value": "cohere.command-r-plus"
+            },
+            {
+              "id": "1773900010000_3",
+              "name": "isStream",
+              "type": "boolean",
+              "value": "false"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900011000"
+          },
+          "metadata": {
+            "name": "Generate Urgent Transfer Plan"
+          },
+          "outputSpecification": " ",
+          "code": "GENERATE_URGENT_TRANSFER_PLAN"
+        },
+        {
+          "id": "1773900011000",
+          "type": "HUMAN",
+          "inputs": [
+            {
+              "name": "prompt",
+              "type": "string",
+              "value": "CRITICAL SHORTAGE: An urgent inter-organization transfer plan requires your approval.\n\n$output['1773900010000']\n\nDo you approve the urgent transfer plan?"
+            }
+          ],
+          "outcomes": {
+            "success": "1773900012000"
+          },
+          "metadata": {
+            "name": "Approve Urgent Transfer"
+          },
+          "outputSpecification": " ",
+          "code": "APPROVE_URGENT_TRANSFER"
+        },
+        {
+          "id": "1773900012000",
+          "type": "CODE",
+          "inputs": [],
+          "outcomes": {
+            "success": "1773900013000"
+          },
+          "metadata": {
+            "sourceCode": "var humanResponse = $context.$nodes.APPROVE_URGENT_TRANSFER.$output; var responseText = (humanResponse && humanResponse.text) ? humanResponse.text.toLowerCase() : ''; var approved = responseText.indexOf('approve') >= 0 || responseText.indexOf('yes') >= 0; return { decision: approved ? 'APPROVED' : 'REJECTED' };",
+            "name": "Check Approval",
+            "returnType": "object"
+          },
+          "outputSpecification": "{\"$schema\":\"http://json-schema.org/draft-04/schema#\",\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"object\"},\"timeout\":{\"type\":\"boolean\"},\"error\":{\"type\":\"string\"}},\"required\":[\"output\",\"timeout\",\"error\"]}",
+          "code": "CHECK_APPROVAL"
+        },
+        {
+          "id": "1773900013000",
+          "type": "SWITCH",
+          "inputs": [
+            {
+              "id": "1773900013000_1",
+              "name": "caseExpression",
+              "type": "string",
+              "value": "$output['1773900012000'].result.decision"
+            }
+          ],
+          "outcomes": {
+            "APPROVED": "1773900014000",
+            "REJECTED": "1773900015000"
+          },
+          "metadata": {
+            "name": "Approval Decision"
+          },
+          "outputSpecification": " ",
+          "convergenceTargetId": "end",
+          "code": "APPROVAL_DECISION"
+        },
+        {
+          "id": "1773900014000",
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "id": "1773900014000_1",
+              "name": "toList",
+              "type": "string",
+              "value": "logistics@example.com"
+            },
+            {
+              "id": "1773900014000_2",
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "1773900014000_3",
+              "name": "subject",
+              "type": "string",
+              "value": "APPROVED: Urgent Inter-Org Transfer - Critical Shortage"
+            },
+            {
+              "id": "1773900014000_4",
+              "name": "body",
+              "type": "string",
+              "value": "The urgent inter-organization transfer plan has been approved. Please execute immediately.\n\n$output['1773900010000']"
+            },
+            {
+              "id": "1773900014000_5",
+              "name": "attachments",
+              "type": "string",
+              "value": ""
+            }
+          ],
+          "outcomes": {
+            "success": "end"
+          },
+          "metadata": {
+            "name": "Email Logistics",
+            "type": "GENERIC"
+          },
+          "outputSpecification": " ",
+          "code": "EMAIL_LOGISTICS"
+        },
+        {
+          "id": "1773900015000",
+          "type": "RETURN",
+          "inputs": [
+            {
+              "id": "1773900015000_1",
+              "name": "returnValue",
+              "type": "string",
+              "value": "REJECTED"
+            }
+          ],
+          "outcomes": {},
+          "metadata": {
+            "name": "Return Rejected"
+          },
+          "outputSpecification": " ",
+          "convergenceTargetId": "end",
+          "code": "RETURN_REJECTED"
+        },
+        {
+          "id": "end",
+          "type": "END",
+          "inputs": [],
+          "outcomes": {},
+          "metadata": {
+            "name": "End",
+            "description": "End of data pipeline"
+          },
+          "outputSpecification": " ",
+          "code": "END"
+        }
+      ],
+      "rootNode": "start",
+      "variables": [
+        {
+          "name": "MinStockLevel",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "MaxStockLevel",
+          "type": "number",
+          "defaultValue": "1000"
+        }
+      ],
+      "errorHandlers": [
+        {
+          "type": "EMAIL",
+          "inputs": [
+            {
+              "name": "toList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "ccList",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        }
+      ]
+    },
+    "jsonSchemaName": "Workflow.spec",
+    "jsonSchemaVersion": "1",
+    "inputs": [],
+    "outputSpecification": " ",
+    "agentsValueMappings": [],
+    "humanApprovalFlag": true,
+    "triggers": [
+      {
+        "type": "REST",
+        "inputs": []
+      }
+    ],
+    "chatExpTPFileUploadEnabledFlag": false,
+    "chatExpThirdPartyDetails": [],
+    "policyIds": []
+  },
+  "dependencies": {
+    "boFunctionNodes": [
+      {
+        "ObjectProperties": {
+          "jsonSchemaName": "SupportedBusinessObject.objectProperties",
+          "jsonSchemaVersion": 1,
+          "tools": [
+            {
+              "bodyTemplate": "",
+              "description": "Get inventory onhand balances with optional query filter",
+              "id": 0,
+              "isNew": true,
+              "name": "getInventoryOnhandBalances",
+              "operationType": "GET",
+              "parameterDefinitions": [
+                {
+                  "dataType": "string",
+                  "description": "Query filter",
+                  "id": 1,
+                  "isToken": true,
+                  "name": "q"
+                }
+              ],
+              "resourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryOnhandBalances?q={q}",
+              "resourceType": "ADF_BC_FIXED_QUERY",
+              "sampleQueries": [],
+              "type": "BUS_OBJECT",
+              "useNativeAuthentication": true
+            }
+          ]
+        },
+        "ObjectCode": "INVENTORY_ONHAND_BALANCES",
+        "Family": "SCM",
+        "Product": "INVENTORY_MANAGEMENT",
+        "ObjectSource": "ADF_BC",
+        "Category": null,
+        "RestResourcePath": "/fscmRestApi/resources/11.13.18.05/inventoryOnhandBalances",
+        "RestResourceIdentifier": "identifier_not_known",
+        "RestSupportedOperations": "{\"allowedOperations\":{\"GET\":true,\"POST\":true,\"PATCH\":true,\"DELETE\":true}}",
+        "ParentSupptObjectId": null,
+        "MandatoryFlag": false,
+        "SeededFlag": false,
+        "ObjectDisplayName": "Inventory Onhand Balances",
+        "Name": "Inventory Onhand Balances",
+        "Description": "Inventory onhand balances REST resource for querying stock levels across organizations",
+        "CreatedBy": "SCM_IMPL",
+        "CreationDate": "2026-03-28T00:00:00.000+00:00"
+      }
+    ],
+    "agentNodes": [],
+    "workflowNodes": [],
+    "documentProcessorNodes": [],
+    "ragDocumentToolNodes": [],
+    "toolNodes": [],
+    "externalRestNodes": []
+  },
+  "WorkflowCode": "INTERORG_TRANSFER_OPTIMIZER",
+  "Name": "Inter-Org Transfer Optimizer",
+  "Description": "Analyzes inventory levels across organizations for a given item, identifies excess and shortage locations, and generates transfer recommendations with human approval for critical shortages.",
+  "Family": "SCM",
+  "Product": "INVENTORY_MANAGEMENT",
+  "HiddenFlag": false,
+  "UseCaseId": "NA",
+  "SourceWorkflowId": null,
+  "AccessModifier": "public",
+  "StartQuestionOne": null,
+  "StartQuestionTwo": null,
+  "StartQuestionThree": null,
+  "FollowUpPromptEnabledFlag": false,
+  "FollowUpPrompt": "Based on the following conversion: $param.system_context.chat_history generate $param.system_context.number_of_follow_up_questions\nfollow up questions only while strictly adhering to the JSON Schema format mentioned below. Remove the ```json markdown from the output.\nHere is the JSON Schema format the output should adhere to:\n[{\"question\": \"\"}, {\"question\": \"\"}, {\"question\": \"\"}",
+  "Architecture": "data_pipeline",
+  "MaximumInteractions": null,
+  "StartAgentId": null,
+  "agents": [],
+  "agentMappings": [],
+  "partnerMetadata": {
+    "Description": "Inter-Org Transfer Optimizer - Balances inventory across organizations with automated transfer planning",
+    "Name": "Mitch Kunar"
+  }
+}
