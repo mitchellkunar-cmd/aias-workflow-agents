@@ -1,4 +1,4 @@
-# AIAS Workflow Agents
+# ERP Agents v1
 
 > **These are my earlier agents, built in AI Agent Studio's web designer and exported as JSON.** My current work is built as source code with Claude Code and has full test suites. It's in [enterprise-ai-agents](https://github.com/mitchellkunar-cmd/enterprise-ai-agents), including a newer version of the three-way match agent.
 
@@ -28,4 +28,4 @@ Each agent is an importable AIAS export JSON that was built, imported and run ag
 
 - Several agents are produced by a `generate.js` script that clones a known-good export and rewrites the nodes. Those scripts read a reference export; adjust the path at the top of each.
 - All pod hostnames, recipient emails and credentials were removed. Replace `alerts@example.com` and `your-pod.example.oraclecloud.com` with your own values.
-- Companion repos: [`fusion-ai-skills`](https://github.com/mitchellkunar-cmd/fusion-ai-skills) (the Claude Code skills used to build these) and [`aias-agent-builder`](https://github.com/mitchellkunar-cmd/aias-agent-builder) (web app that generates AIAS JSON).
+- Companion repos: [`fusion-ai-skills`](https://github.com/mitchellkunar-cmd/fusion-ai-skills) (the Claude Code skills used to build these) and [`ai-agent-builder`](https://github.com/mitchellkunar-cmd/ai-agent-builder) (web app that generates AIAS JSON).
