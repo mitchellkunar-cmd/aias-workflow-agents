@@ -20,6 +20,7 @@ Each agent is an importable AIAS export JSON that was built, imported and run ag
 | `receiving-discrepancy` | Receiving discrepancy handler |
 | `consigned-inventory-monitor` | Consigned inventory monitor |
 | `planning-measure-expression` | Copilot that writes Oracle SCP planning measure expressions |
+| `claims-numbering` | Four workflows that keep two invoice sources from issuing duplicate transaction numbers: audit, number reservation, invoice file load and reconciliation. 23 replay tests, all passing. |
 | `templates` | Base export template used as the starting point for generated agents |
 
 `scripts/` holds the REST describe crawler used to confirm real Fusion field names.
