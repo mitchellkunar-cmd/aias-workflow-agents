@@ -1,5 +1,7 @@
 # AIAS Workflow Agents
 
+> **These are my earlier agents, built in AI Agent Studio's web designer and exported as JSON.** My current work is built as source code with Claude Code and has full test suites. It's in [enterprise-ai-agents](https://github.com/mitchellkunar-cmd/enterprise-ai-agents), including a newer version of the three-way match agent.
+
 Oracle Fusion AI Agent Studio (AIAS) workflow agents for ERP/SCM, plus the generators and build notes behind them.
 Each agent is an importable AIAS export JSON that was built, imported and run against an Oracle Fusion demo pod.
 
